@@ -14,6 +14,7 @@
     </div>
     <div class="page-head__acts">
       <a class="btn btn--outline btn--sm" href="trips">{{icon "arrow-back-up"}} All trips</a>
+      {{if not .Past}}<a class="btn btn--outline btn--sm" href="trips/{{.T.ID}}/edit">{{icon "pencil"}} Edit</a>{{end}}
       <form method="post" action="trips/{{.T.ID}}/delete" onsubmit="return confirm('Delete this trip and its forecasts?')"><button class="btn btn--ghost btn--sm" type="submit">{{icon "trash"}} Delete</button></form>
     </div>
   </div>

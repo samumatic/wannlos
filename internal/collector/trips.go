@@ -18,8 +18,7 @@ import (
 // before (when that is still ahead), the day before and early on the day, each time for every start
 // in its window, and checked live every half hour on the day.
 const (
-	TripEvery      = 30 * time.Minute // starts a forecast asks for, and the live checks on the day
-	TripRefine     = 10 * time.Minute // then the starts this close to the two quickest
+	TripRefine     = 10 * time.Minute // then the starts this close to the two quickest, when they are further apart
 	TripDaysAhead  = 60               // furthest day a trip may be planned for
 	TripMaxWindow  = 12 * time.Hour   // longest departure window of a trip
 	TripsPerUser   = 5                // upcoming trips one account may have
@@ -37,14 +36,22 @@ type TripCheck struct {
 	Calls int       // the most requests it takes
 }
 
-// TripStarts are the starts a forecast asks for first: every half hour across the window.
-func TripStarts(w slots.Window) []slots.Clock { return w.Clocks(TripEvery) }
+// TripEvery are the intervals a trip may use, in minutes: between the starts a forecast asks for,
+// and between the live checks on the day.
+var TripEvery = []int{5, 10, 15, 30, 60}
+
+// TripStarts are the starts a forecast of t asks for first: one every t.Every() across the window.
+func TripStarts(t store.Trip) []slots.Clock { return t.Window.Clocks(t.Every()) }
+
+// refines says whether a forecast of t also asks for the starts next to the two quickest: only when
+// its starts are further apart than that.
+func refines(t store.Trip) bool { return t.Every() > TripRefine }
 
 // starts after at: departures in the past are refused by the providers.
 func futureStarts(t store.Trip, loc *time.Location, at time.Time) []slots.Clock {
 	day := t.Date(loc)
 	var out []slots.Clock
-	for _, s := range TripStarts(t.Window) {
+	for _, s := range TripStarts(t) {
 		if s.On(day, loc).After(at) {
 			out = append(out, s)
 		}
@@ -52,9 +59,9 @@ func futureStarts(t store.Trip, loc *time.Location, at time.Time) []slots.Clock 
 	return out
 }
 
-func forecastCalls(n int) int {
-	if n == 0 {
-		return 0
+func forecastCalls(t store.Trip, n int) int {
+	if n == 0 || !refines(t) {
+		return n
 	}
 	return n + min(TripRefineMax, 2*n)
 }
@@ -78,11 +85,11 @@ func PlanTrip(cfg *config.Config, t store.Trip) []TripCheck {
 	add("Forecast again", day.AddDate(0, 0, -1))
 	add("Forecast on the day", day)
 	for i := range out {
-		out[i].Calls = forecastCalls(len(futureStarts(t, loc, out[i].At)))
+		out[i].Calls = forecastCalls(t, len(futureStarts(t, loc, out[i].At)))
 	}
-	live := TripStarts(t.Window)
+	live := TripStarts(t)
 	if len(live) > 0 {
-		out = append(out, TripCheck{Kind: "live", Label: "Live every 30 min", At: live[0].On(day, loc),
+		out = append(out, TripCheck{Kind: "live", Label: fmt.Sprintf("Live every %d min", int(t.Every()/time.Minute)), At: live[0].On(day, loc),
 			End: live[len(live)-1].On(day, loc), Calls: len(live)})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
@@ -186,7 +193,7 @@ func (c *Collector) TripTick(ctx context.Context, now time.Time) {
 			due = append(due, t)
 		}
 		if t.Day == now.Format("2006-01-02") {
-			for _, s := range TripStarts(t.Window) {
+			for _, s := range TripStarts(t) {
 				if s == slots.ClockOf(now) {
 					c.tripLive(ctx, t, now)
 				}
@@ -216,7 +223,7 @@ func (c *Collector) TripForecast(ctx context.Context, t store.Trip, now time.Tim
 		c.setTripCheck(ctx, t, now, "")
 		return
 	}
-	ps, err := c.tripProviders(ctx, forecastCalls(len(starts)), now, "")
+	ps, err := c.tripProviders(ctx, forecastCalls(t, len(starts)), now, "")
 	if err != nil {
 		note := "Held back: " + err.Error()
 		if errors.Is(err, errNoRoom) {
@@ -287,6 +294,9 @@ func (c *Collector) tripForecastWith(ctx context.Context, p provider.Provider, t
 		return asked[fine[i]] < asked[fine[j]] || asked[fine[i]] == asked[fine[j]] && fine[i] < fine[j]
 	})
 	step := slots.Clock(TripRefine / time.Minute)
+	if !refines(t) {
+		fine = nil
+	}
 	for _, best := range fine[:min(2, len(fine))] {
 		for _, s := range []slots.Clock{best - step, best + step} {
 			if t.Window.Contains(s) && s.On(day, loc).After(now.Add(time.Minute)) {

@@ -24,6 +24,18 @@ type Trip struct {
 	Created                       time.Time
 	LastCheck                     time.Time // the last forecast check that ran; zero = none yet
 	Note                          string    // why the last check was held back or failed, "" when fine
+	EveryMin                      int       // minutes between the starts a check asks for; 0 = TripEveryDefault
+}
+
+// TripEveryDefault is the interval of a trip that names none.
+const TripEveryDefault = 30
+
+// Every is the time between the starts a check of t asks for, and between its live checks.
+func (t Trip) Every() time.Duration {
+	if t.EveryMin <= 0 {
+		return TripEveryDefault * time.Minute
+	}
+	return time.Duration(t.EveryMin) * time.Minute
 }
 
 // Date is the trip's day at midnight in loc.
@@ -52,13 +64,13 @@ type TripSample struct {
 var ErrNoTrip = errors.New("no such trip")
 
 const tripCols = `id, user_id, COALESCE(commute_id, 0), name, origin, origin_label, destination, destination_label,
-	day, departure_window, created_at, last_check, note`
+	day, departure_window, created_at, last_check, note, every_min`
 
 func scanTrip(sc interface{ Scan(...any) error }) (Trip, error) {
 	var t Trip
 	var win, created, last string
 	if err := sc.Scan(&t.ID, &t.UserID, &t.CommuteID, &t.Name, &t.Origin, &t.OriginLabel, &t.Destination,
-		&t.DestinationLabel, &t.Day, &win, &created, &last, &t.Note); err != nil {
+		&t.DestinationLabel, &t.Day, &win, &created, &last, &t.Note, &t.EveryMin); err != nil {
 		return t, err
 	}
 	t.Window, _ = slots.ParseWindow(win)
@@ -89,13 +101,44 @@ func (s *Store) trips(ctx context.Context, q string, args ...any) ([]Trip, error
 // CreateTrip stores a new trip and returns its id.
 func (s *Store) CreateTrip(ctx context.Context, t Trip) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT INTO trips(user_id, commute_id, name, origin, origin_label, destination,
-		destination_label, day, departure_window, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		destination_label, day, departure_window, created_at, every_min) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
 		t.UserID, nullInt64(t.CommuteID), t.Name, t.Origin, t.OriginLabel, t.Destination, t.DestinationLabel, t.Day,
-		t.Window.From.String()+"-"+t.Window.To.String(), t.Created.UTC().Format(time.RFC3339))
+		t.Window.From.String()+"-"+t.Window.To.String(), t.Created.UTC().Format(time.RFC3339), int(t.Every()/time.Minute))
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// UpdateTrip saves the user's changes to trip t. With fresh, its answers are dropped and it counts
+// as planned now (t.Created), so a new forecast runs: the old one asked for other places, starts or
+// a different day.
+func (s *Store) UpdateTrip(ctx context.Context, t Trip, fresh bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE trips SET commute_id=?, name=?, origin=?, origin_label=?, destination=?,
+		destination_label=?, day=?, departure_window=?, every_min=? WHERE id=? AND user_id=?`,
+		nullInt64(t.CommuteID), t.Name, t.Origin, t.OriginLabel, t.Destination, t.DestinationLabel, t.Day,
+		t.Window.From.String()+"-"+t.Window.To.String(), int(t.Every()/time.Minute), t.ID, t.UserID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNoTrip
+	}
+	if fresh {
+		if _, err := tx.ExecContext(ctx, `UPDATE trips SET created_at=?, last_check='', note='' WHERE id=?`,
+			t.Created.UTC().Format(time.RFC3339), t.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM trip_samples WHERE trip_id=?`, t.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // TripsOf lists a user's trips, soonest day first.
