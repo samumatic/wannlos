@@ -38,6 +38,7 @@ type profileView struct {
 	SSOName     string // the single sign-on the account is linked to, "" if none
 	Since       string // when the account was made
 	NewUsername string // the user name as typed, after a failed change
+	Favs        []store.Place
 }
 
 // profileToken is one API token as the profile lists it.
@@ -103,6 +104,11 @@ func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, code int,
 		v.DisplayName, v.TimeFormat, v.Units = u.DisplayName, u.TimeFormat, u.Units
 	}
 	v.APIBase = strings.TrimSuffix(CallbackURL(r), "/auth/oidc/callback") + "/api/v1"
+	if favs, err := s.Store.PlacesOf(ctx, u.ID); err == nil {
+		v.Favs = favs
+	} else {
+		slog.Error("places", "err", err)
+	}
 	v.NewToken = s.sm.PopString(ctx, "new_token")
 	toks, err := s.Store.Tokens(ctx, u.ID)
 	if err != nil {

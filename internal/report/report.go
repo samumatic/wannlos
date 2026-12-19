@@ -155,11 +155,12 @@ func (s *Server) frameFor(r *http.Request, active string, current int64) shell {
 }
 
 type Server struct {
-	Live      *config.Live
-	Store     *store.Store
-	Searchers func(*config.Config) []provider.Searcher // address search; nil = from the configured keys
-	Providers func(*config.Config) []provider.Provider // routing; nil = from the configured keys
-	Now       func() time.Time                         // the clock for "next trip"; nil = time.Now
+	Live       *config.Live
+	Store      *store.Store
+	Searchers  func(*config.Config) []provider.Searcher // address search; nil = from the configured keys
+	Providers  func(*config.Config) []provider.Provider // routing; nil = from the configured keys
+	Now        func() time.Time                         // the clock for "next trip"; nil = time.Now
+	NudgeTrips func()                                   // starts due trip forecasts now; nil = they wait for the next minute
 
 	sm    *scs.SessionManager
 	oidc  oidcCache

@@ -40,7 +40,18 @@ type Collector struct {
 	paceMu   sync.Mutex
 	lastCall map[string]time.Time
 
-	tripBusy atomic.Bool // trip forecasts are running in the background
+	tripBusy atomic.Bool   // trip forecasts are running in the background
+	nudge    chan struct{} // NudgeTrips: a trip was planned or changed, run its forecast now
+}
+
+// NudgeTrips asks the loop to start due trip forecasts now rather than on the next minute, so a
+// trip that was just planned gets its first forecast at once. Safe from any goroutine; a nudge
+// while one is pending is dropped.
+func (c *Collector) NudgeTrips() {
+	select {
+	case c.nudge <- struct{}{}:
+	default:
+	}
 }
 
 // pace waits until MinGap has passed since the last call to provider p.
@@ -99,7 +110,7 @@ func (c *Collector) route(ctx context.Context, p provider.Provider, req provider
 
 func New(cfg *config.Config, st *store.Store) *Collector {
 	return &Collector{Cfg: cfg, Store: st, Providers: Providers(cfg), Roadworks: roadworks.NewClient(), Now: time.Now, Log: slog.Default(),
-		MinGap: 300 * time.Millisecond, Retries: 3, RetryWait: 2 * time.Second}
+		MinGap: 300 * time.Millisecond, Retries: 3, RetryWait: 2 * time.Second, nudge: make(chan struct{}, 1)}
 }
 
 // Providers builds a routing provider for each configured API key, Google first.
@@ -461,6 +472,11 @@ func (c *Collector) Loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
+		case <-c.nudge:
+			c.refresh()
+			if c.Cfg.Validate() == nil {
+				c.StartTripForecasts(ctx, c.Now())
+			}
 		}
 	}
 }

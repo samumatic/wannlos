@@ -122,7 +122,7 @@ func serve(ctx context.Context, live *config.Live, st *store.Store, col *collect
 	go col.Loop(ctx)
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&report.Server{Live: live, Store: st}).Handler(),
+		Handler:           (&report.Server{Live: live, Store: st, NudgeTrips: col.NudgeTrips}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

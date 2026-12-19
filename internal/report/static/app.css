@@ -1251,10 +1251,19 @@ form:has(input[name=provider][value=google]:checked) .for-tomtom, form:not(:has(
 .tp-favs li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); }
 .tp-favs li > span { display: flex; align-items: center; gap: var(--space-6); min-width: 0; }
 .tp-favs .help { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tp-favadd { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; }
-.tp-favadd input[type=text] { flex: 1 1 200px; width: auto; }
-.tp-favadd select { flex: 0 1 220px; width: auto; }
+.tp-places .addrwrap { position: relative; }
+.addr-fav { position: absolute; top: -4px; right: 0; padding: 2px 6px; border: 0; background: none; color: var(--color-fg-muted); font-size: 16px; line-height: 1; cursor: pointer; border-radius: var(--radius-md); }
+.addr-fav:hover { color: var(--color-warning-fg); background: var(--color-bg-subtle); }
 .tp-places .status { font-size: 12px; }
+.tp-prog { display: grid; gap: var(--space-12); }
+.tp-prog[hidden] { display: none; }
+.tp-prog__head { display: flex; align-items: center; gap: var(--space-12); }
+.tp-prog__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.tp-prog__time { font-variant-numeric: tabular-nums; color: var(--color-fg-muted); font-size: 13px; }
+.tp-bar { height: 6px; border-radius: 999px; background: var(--color-bg-subtle); overflow: hidden; }
+.tp-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--color-chart-1, var(--color-accent-default)); transition: width 400ms var(--ease-out); }
+.spin .ico { animation: spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .spin .ico { animation-duration: 3s; } .tp-bar i { transition: none; } }
 .tp-form .seg label { min-width: 0; } .tp-form .seg span { padding: 5px 0; }
 .tp-cost { display: flex; gap: var(--space-6); align-items: flex-start; } .tp-cost .ico { flex: none; margin-top: 2px; width: 15px; height: 15px; }
 .tp-list { display: grid; gap: var(--space-8); }
@@ -1270,17 +1279,14 @@ form:has(input[name=provider][value=google]:checked) .for-tomtom, form:not(:has(
 .tp-leave span { font-size: 12px; color: var(--color-fg-muted); } .tp-leave b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tp-state { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
 .tp-state .help { font-size: 12px; }
-.tchart .tl-line { stroke: var(--color-chart-blue); }
-.tchart .tl-area { fill: color-mix(in srgb, var(--color-chart-blue) 12%, transparent); stroke: none; }
-.tl-pt { --c: var(--color-chart-blue); fill: var(--c); stroke: var(--color-bg-surface); stroke-width: 1.5; }
 .tl-best { --c: var(--color-chart-green); }
 .tl-alt { --c: color-mix(in srgb, var(--color-chart-green) 50%, var(--color-bg-surface)); }
 .tl-slow { --c: var(--color-chart-orange); }
 .tl-range { --c: var(--color-fg-muted); stroke: var(--c); stroke-width: 1.5; }
 .tl-live { --c: var(--color-fg-default); fill: var(--c); stroke: var(--color-bg-surface); stroke-width: 2; }
-.tchart .tl-band { fill: color-mix(in srgb, var(--color-chart-orange) 9%, transparent); }
-.tchart .tl-band__label { fill: var(--color-warning-fg); font-weight: 500; }
-.tchart .col:hover .tl-pt, .tchart .col.is-active .tl-pt { stroke: var(--c); stroke-width: 4; stroke-opacity: .35; }
+.chart .band { fill: color-mix(in srgb, var(--color-chart-orange) 9%, transparent); }
+.chart .band__label { fill: var(--color-warning-fg); font-weight: 500; }
+.chart .mark { fill: var(--c); stroke: var(--color-bg-surface); stroke-width: 2; pointer-events: none; }
 .tp-tl { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-16); margin: 0; padding: 0; list-style: none; }
 .tp-tl li { position: relative; display: flex; flex-direction: column; gap: 2px; padding-top: 24px; font-size: 13px; }
 .tp-tl li::before { content: ""; position: absolute; top: 4px; left: 0; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--color-fg-subtle); background: var(--color-bg-surface); }

@@ -50,19 +50,6 @@
   </section>
 
   {{if not .EditID}}
-  <section class="card" aria-labelledby="fav-h">
-    <div class="card__head"><div><h2 id="fav-h">Favourite places</h2><p>Offered first when you click into Start or Destination, with your commutes' places after them. Pick a place above, then save it here.</p></div></div>
-    {{with index .Errors "fav"}}<p class="err" role="alert">{{.}}</p>{{end}}
-    {{if .Favs}}<ul class="tp-favs">{{range .Favs}}<li><span>{{icon "home"}}<b>{{.Name}}</b> <span class="help">{{.Label}}</span></span>
-      <form method="post" action="places/{{.ID}}/delete"><button class="btn btn--ghost btn--icon btn--sm" type="submit" aria-label="Remove {{.Name}}" title="Remove">{{icon "x"}}</button></form></li>{{end}}</ul>{{end}}
-    <form method="post" action="places" class="tp-favadd" id="fav-form">
-      <input type="hidden" name="coords"><input type="hidden" name="label">
-      <input type="text" name="name" maxlength="40" placeholder="Name, like Home or Work" aria-label="Name of the favourite" required>
-      <select name="from" aria-label="Which place to save"><option value="origin">the start above</option><option value="dest">the destination above</option></select>
-      <button class="btn btn--outline btn--sm" type="submit">{{icon "plus"}} Save as favourite</button>
-    </form>
-  </section>
-
   {{if .Upcoming}}
   <div class="toolbar"><h2 class="section-title">Coming up</h2>{{if .Full}}<span class="help">{{.MaxTrips}} at a time</span>{{end}}</div>
   <div class="tp-list">{{range .Upcoming}}{{template "triprow" .}}{{end}}</div>
@@ -79,7 +66,7 @@
 (function () {
   {{template "addr-js"}}
   var form = document.getElementById('trip-form'); if (!form) return;
-  var boxes = addrBoxes({{.Saved}});
+  var saved = {{.Saved}}, boxes = addrBoxes(saved);
   var from = form.from, to = form.to, day = form.day, out = document.getElementById('tp-cost');
   var refine = +form.dataset.refine, refineOver = +form.dataset.refineOver, today = Date.parse(form.dataset.today);
   function mins(v) { var p = v.split(':'); return p.length === 2 ? +p[0] * 60 + +p[1] : NaN; }
@@ -99,16 +86,25 @@
   [from, to, day].forEach(function (el) { el.addEventListener('input', cost); });
   form.querySelectorAll('input[name=every]').forEach(function (el) { el.addEventListener('change', cost); });
   cost();
-  // Save as favourite: takes the start or destination picked above
-  var fav = document.getElementById('fav-form');
-  if (fav) fav.addEventListener('submit', function (e) {
-    var b = boxes[fav.elements.from.value];
-    if (!b || !b.coords.value) {
-      e.preventDefault();
-      alert('First pick the ' + (fav.elements.from.value === 'origin' ? 'start' : 'destination') + ' above from the suggestions.');
-      return;
-    }
-    fav.elements.coords.value = b.coords.value; fav.elements.label.value = b.label.value || b.q.value;
+  // ☆ next to a picked place saves it as a favourite (managed on the Profile page)
+  Object.keys(boxes).forEach(function (name) {
+    var b = boxes[name], label = document.querySelector('label[for=' + name + '_q]');
+    var star = document.createElement('button');
+    star.type = 'button'; star.className = 'addr-fav'; star.textContent = '☆';
+    star.title = 'Save as favourite'; star.setAttribute('aria-label', 'Save this place as a favourite');
+    label.parentNode.insertBefore(star, label.nextSibling);
+    star.addEventListener('click', function () {
+      if (!b.coords.value) { alert('Pick the place from the suggestions first, then save it.'); return; }
+      var n = prompt('Name for this place, like Home or Work:'); if (!n || !n.trim()) return;
+      var body = new URLSearchParams({ name: n.trim(), coords: b.coords.value, label: b.label.value || b.q.value });
+      fetch('places', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json' }, body: body })
+        .then(function (r) { return r.json(); }).then(function (d) {
+          if (d.error) { alert(d.error); return; }
+          star.textContent = '★'; star.title = 'Saved as ' + n.trim();
+          var ll = b.coords.value.split(',');
+          saved.unshift({ name: n.trim(), label: body.get('label'), lat: +ll[0], lon: +ll[1] });
+        }).catch(function () { alert('Saving failed. Try again.'); });
+    });
   });
 })();
 </script>

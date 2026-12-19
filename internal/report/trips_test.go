@@ -66,7 +66,7 @@ func TestTripFlow(t *testing.T) {
 		tr.Origin != "52.500000,13.400000" || tr.CommuteID != 1 || tr.Every() != 30*time.Minute {
 		t.Fatalf("stored %+v %v", tr, err)
 	}
-	if code, body := do(t, c, srv, "GET", "/trips/1", nil); code != 200 || !strings.Contains(body, "First forecast on its way") || !strings.Contains(body, `<base href="../">`) ||
+	if code, body := do(t, c, srv, "GET", "/trips/1", nil); code != 200 || !strings.Contains(body, "Starting the forecast") || !strings.Contains(body, `<base href="../">`) ||
 		!strings.Contains(body, `href="trips/1/edit"`) {
 		t.Fatalf("trip page: %d\n%s", code, body)
 	}
@@ -83,15 +83,33 @@ func TestTripFlow(t *testing.T) {
 		return body
 	}
 	before := state()
-	if err := st.InsertTripSample(ctx, store.TripSample{TripID: 1, CheckAt: time.Now(), Kind: "predicted", Provider: "tomtom",
+	if !strings.Contains(before, `"phase":"starting"`) {
+		t.Fatalf("not starting: %s", before)
+	}
+	// a forecast running: progress, and the chart drawn in so far
+	checkAt := time.Now().Truncate(time.Second)
+	if err := st.InsertTripSample(ctx, store.TripSample{TripID: 1, CheckAt: checkAt, Kind: "predicted", Provider: "tomtom",
 		Slot: tr.Window.From, DurationS: 3600}); err != nil {
 		t.Fatal(err)
 	}
-	if state() == before {
-		t.Fatal("state unchanged after an answer")
+	running := state()
+	if running == before || !strings.Contains(running, `"phase":"running","done":1,"total":`) || !strings.Contains(running, `"provider":"TomTom"`) ||
+		!strings.Contains(running, `"chart":"\u003csvg class=\"chart\"`) {
+		t.Fatalf("running: %s", running)
 	}
-	if code, body := do(t, c, srv, "GET", "/trips/1", nil); code != 200 || !strings.Contains(body, `class="line tl-line"`) || strings.Contains(body, "tl-bar") {
-		t.Fatalf("trip chart is not a line: %d", code)
+	if _, body := do(t, c, srv, "GET", "/trips/1", nil); !strings.Contains(body, "Checking start times · 1 of") || strings.Contains(body, `id="tp-prog" aria-live="polite" hidden`) {
+		t.Fatalf("progress card: %s", body)
+	}
+	// done: no progress, the chart looks like the commute charts
+	if err := st.SetTripCheck(ctx, 1, checkAt, ""); err != nil {
+		t.Fatal(err)
+	}
+	if done := state(); strings.Contains(done, `"phase":"running"`) || strings.Contains(done, `"chart"`) {
+		t.Fatalf("done: %s", done)
+	}
+	if code, body := do(t, c, srv, "GET", "/trips/1", nil); code != 200 || !strings.Contains(body, `<svg class="chart" viewBox="0 0 900 190"`) ||
+		!strings.Contains(body, `class="line c1"`) || !strings.Contains(body, `class="mark tl-best"`) || strings.Contains(body, "tchart") {
+		t.Fatalf("trip chart: %d\n%s", code, body)
 	}
 
 	// someone else's trip: not shown, not changed, not deleted
@@ -232,21 +250,24 @@ func TestFavouritePlaces(t *testing.T) {
 		!strings.Contains(body, "Pick the place from the suggestions first.") {
 		t.Fatalf("no place: %d", code)
 	}
-	if code, where := do(t, c, srv, "POST", "/places", url.Values{"name": {"Home"}, "coords": {"53.550000,10.000000"}, "label": {"Main St 1, Hamburg"}}); code != http.StatusSeeOther || where != "/trips#fav-h" {
-		t.Fatalf("save: %d %s", code, where)
+	if code, body := do(t, c, srv, "POST", "/places", url.Values{"name": {"Home"}, "coords": {"53.550000,10.000000"}, "label": {"Main St 1, Hamburg"}}); code != http.StatusOK || !strings.Contains(body, `"name":"Home"`) {
+		t.Fatalf("save: %d %s", code, body)
 	}
 	if code, body := do(t, c, srv, "POST", "/places", url.Values{"name": {"home"}, "coords": {"53.6,10.1"}}); code != http.StatusUnprocessableEntity ||
 		!strings.Contains(body, "called Home already") {
 		t.Fatalf("same name: %d", code)
 	}
 	code, body := do(t, c, srv, "GET", "/trips", nil)
-	if code != 200 || !strings.Contains(body, `"name":"Home","label":"Main St 1, Hamburg","lat":53.55,"lon":10`) || !strings.Contains(body, `action="places/1/delete"`) {
+	if code != 200 || !strings.Contains(body, `"name":"Home","label":"Main St 1, Hamburg","lat":53.55,"lon":10`) || strings.Contains(body, "Favourite places") {
 		t.Fatalf("trips page: %d\n%s", code, body)
+	}
+	if code, body := do(t, c, srv, "GET", "/profile", nil); code != 200 || !strings.Contains(body, `action="places/1/delete"`) || !strings.Contains(body, "Main St 1, Hamburg") {
+		t.Fatalf("profile: %d", code)
 	}
 	if code, _ := do(t, c, srv, "POST", "/places/2/delete", url.Values{}); code != http.StatusNotFound {
 		t.Fatalf("delete missing: %d", code)
 	}
-	if code, where := do(t, c, srv, "POST", "/places/1/delete", url.Values{}); code != http.StatusSeeOther || where != "/trips#fav-h" {
+	if code, where := do(t, c, srv, "POST", "/places/1/delete", url.Values{}); code != http.StatusSeeOther || !strings.HasPrefix(where, "/profile?done=") {
 		t.Fatalf("delete: %d %s", code, where)
 	}
 	if ps, _ := st.PlacesOf(ctx, 1); len(ps) != 0 {

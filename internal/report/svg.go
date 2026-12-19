@@ -80,8 +80,8 @@ func fmtMin(m float64) string {
 const maxGap = 3
 
 // neighbour reports whether the value at i has another value within maxGap positions, so a line reaches it.
-func neighbour(s Series, xs []string, i int) bool {
-	for d := 1; d <= maxGap; d++ {
+func neighbour(s Series, xs []string, i, gap int) bool {
+	for d := 1; d <= gap; d++ {
 		if (i-d >= 0 && has(s, xs[i-d])) || (i+d < len(xs) && has(s, xs[i+d])) {
 			return true
 		}
@@ -122,12 +122,45 @@ func tickLabels(xs []string) []bool {
 }
 
 func LineChart(sz Size, label string, xs []string, series []Series) template.HTML {
+	return lineChart(sz, label, xs, series, chartExtras{})
+}
+
+// chartExtras are what a chart draws on top of its lines (the trip chart: best start, slow band,
+// live dots). The zero value draws a plain LineChart.
+type chartExtras struct {
+	Gap      int                // positions a line may bridge; 0 = maxGap
+	Values   []float64          // more values the y axis must reach (live drive times)
+	Band     *chartBand         // a shaded run of x positions
+	Marks    map[string]string  // x -> class of a larger dot on the first series (tl-best, tl-alt, tl-slow)
+	At       map[string]chartAt // x -> more to draw and list in the tooltip there
+	BaseTips map[string]string  // x -> colour class of the first series' tooltip row, when not its own
+}
+
+type chartBand struct {
+	From, To string // x labels, inclusive
+	Label    string
+}
+
+type chartAt struct {
+	Rows [][3]string                                     // tooltip rows: class, name, value
+	Draw func(x float64, y func(float64) float64) string // SVG at that x
+	Lone bool                                            // drawn even where no series has a value
+}
+
+func lineChart(sz Size, label string, xs []string, series []Series, ex chartExtras) template.HTML {
 	chartW, chartH := sz.W, sz.H
+	gap := ex.Gap
+	if gap <= 0 {
+		gap = maxGap
+	}
 	lo, hi := math.Inf(1), math.Inf(-1)
 	for _, s := range series {
 		for _, v := range s.Values {
 			lo, hi = math.Min(lo, v), math.Max(hi, v)
 		}
+	}
+	for _, v := range ex.Values {
+		lo, hi = math.Min(lo, v), math.Max(hi, v)
 	}
 	if len(xs) == 0 || math.IsInf(lo, 1) {
 		return emptyState("No data yet", "Nothing sampled in this window so far.")
@@ -144,6 +177,23 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %d %d" role="img" aria-label="%s">`, chartW, chartH, html.EscapeString(label))
+	idx := map[string]int{}
+	for i, l := range xs {
+		idx[l] = i
+	}
+	step := pw
+	if len(xs) > 1 {
+		step = pw / float64(len(xs)-1)
+	}
+	if bd := ex.Band; bd != nil {
+		if i0, ok := idx[bd.From]; ok {
+			if i1, ok := idx[bd.To]; ok {
+				x0, x1 := math.Max(padL, x(i0)-step/2), math.Min(float64(chartW-padR), x(i1)+step/2)
+				fmt.Fprintf(&b, `<rect class="band" x="%.1f" y="%d" width="%.1f" height="%.1f" rx="4"/>`, x0, padT, x1-x0, ph)
+				fmt.Fprintf(&b, `<text class="tick band__label" x="%.1f" y="%d" text-anchor="middle">%s</text>`, (x0+x1)/2, padT+13, html.EscapeString(bd.Label))
+			}
+		}
+	}
 	for v := ymin; v <= ymax+1e-9; v += ystep {
 		fmt.Fprintf(&b, `<line class="grid" x1="%d" x2="%d" y1="%.1f" y2="%.1f"/>`, padL, chartW-padR, y(v), y(v))
 		fmt.Fprintf(&b, `<text class="tick" x="%d" y="%.1f" text-anchor="end" dy="0.32em">%s</text>`, padL-6, y(v), fmtMin(v))
@@ -164,7 +214,7 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 	}
 	for _, s := range series {
 		var path strings.Builder
-		last := -maxGap - 1 // index of the previous value drawn
+		last := -gap - 1 // index of the previous value drawn
 		for i, lbl := range xs {
 			v, ok := s.Values[lbl]
 			if !ok {
@@ -173,7 +223,7 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 			// Bridge short gaps: after the sampling step shrinks (10 → 5 min), the new in-between
 			// times have no history yet and would cut every line into dots.
 			cmd := "L"
-			if i-last > maxGap {
+			if i-last > gap {
 				cmd = "M"
 			}
 			fmt.Fprintf(&path, "%s%.1f %.1f ", cmd, x(i), y(v))
@@ -200,7 +250,7 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 		// a value with no neighbour has no line segment: draw it as a small dot so it stays visible
 		for i, lbl := range xs {
 			v, ok := s.Values[lbl]
-			if !ok || neighbour(s, xs, i) {
+			if !ok || neighbour(s, xs, i, gap) {
 				continue
 			}
 			fmt.Fprintf(&b, `<circle class="lone %s" cx="%.1f" cy="%.1f" r="2.5" style="fill:var(--c)"/>`, s.Class, x(i), y(v))
@@ -209,21 +259,46 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 	// One hover column per departure time, as wide as the gap between times, so the pointer snaps to
 	// the nearest time anywhere in the plot. It lists every series' value there; the script in
 	// layout.tmpl turns that into one tooltip and keyboard steps. <title> is the no-script fallback.
-	colW := pw
-	if len(xs) > 1 {
-		colW = pw / float64(len(xs)-1)
+	// marks: larger dots on the first series (best start, earlier option, slow starts)
+	if len(series) > 0 {
+		for i, lbl := range xs {
+			if cls, ok := ex.Marks[lbl]; ok {
+				if v, ok := series[0].Values[lbl]; ok {
+					r := 3.5
+					if cls == "tl-best" || cls == "tl-alt" {
+						r = 5.5
+					}
+					fmt.Fprintf(&b, `<circle class="mark %s" cx="%.1f" cy="%.1f" r="%.1f"/>`, cls, x(i), y(v), r)
+				}
+			}
+		}
 	}
+	colW := step
 	for i, lbl := range xs {
 		var rows [][3]string
 		var dots, lines strings.Builder
-		for _, s := range series {
+		for si, s := range series {
 			if v, ok := s.Values[lbl]; ok {
-				rows = append(rows, [3]string{s.Class, s.Name, fmtMin(v)})
+				cls := s.Class
+				if c, ok := ex.BaseTips[lbl]; ok && si == 0 {
+					cls = c
+				}
+				rows = append(rows, [3]string{cls, s.Name, fmtMin(v)})
 				fmt.Fprintf(&dots, `<circle class="dot %s" cx="%.1f" cy="%.1f" r="4" style="fill:var(--c)"/>`, s.Class, x(i), y(v))
 				fmt.Fprintf(&lines, "\n%s: %s", s.Name, fmtMin(v))
 			}
 		}
-		if len(rows) == 0 {
+		at, hasAt := ex.At[lbl]
+		if hasAt {
+			rows = append(rows, at.Rows...)
+			for _, r := range at.Rows {
+				fmt.Fprintf(&lines, "\n%s: %s", r[1], r[2])
+			}
+			if at.Draw != nil {
+				b.WriteString(at.Draw(x(i), y))
+			}
+		}
+		if len(rows) == 0 || (len(rows) == len(at.Rows) && !at.Lone) {
 			continue
 		}
 		head := "Leave " + lbl

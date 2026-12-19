@@ -59,6 +59,12 @@ func futureStarts(t store.Trip, loc *time.Location, at time.Time) []slots.Clock 
 	return out
 }
 
+// ForecastSize is about how many starts a forecast of t that runs at at asks for: the starts still
+// ahead, and the ones it adds around the quickest. The trip page shows progress against it.
+func ForecastSize(cfg *config.Config, t store.Trip, at time.Time) int {
+	return forecastCalls(t, len(futureStarts(t, cfg.Location, at.Add(time.Minute))))
+}
+
 func forecastCalls(t store.Trip, n int) int {
 	if n == 0 || !refines(t) {
 		return n
@@ -187,17 +193,34 @@ func (c *Collector) TripTick(ctx context.Context, now time.Time) {
 		c.Log.Error("load trips", "err", err)
 		return
 	}
-	var due []store.Trip
 	for _, t := range trips {
-		if _, ok := DueForecast(c.Cfg, t, now); ok {
-			due = append(due, t)
-		}
 		if t.Day == now.Format("2006-01-02") {
 			for _, s := range TripStarts(t) {
 				if s == slots.ClockOf(now) {
 					c.tripLive(ctx, t, now)
 				}
 			}
+		}
+	}
+	c.startForecasts(ctx, trips, now)
+}
+
+// StartTripForecasts starts the trip forecasts due at now in the background (see NudgeTrips).
+func (c *Collector) StartTripForecasts(ctx context.Context, now time.Time) {
+	trips, err := c.Store.UpcomingTrips(ctx, now.In(c.Cfg.Location).Format("2006-01-02"))
+	if err != nil {
+		c.Log.Error("load trips", "err", err)
+		return
+	}
+	c.startForecasts(ctx, trips, now)
+}
+
+// startForecasts runs the forecasts of trips due at now, one batch at a time in the background.
+func (c *Collector) startForecasts(ctx context.Context, trips []store.Trip, now time.Time) {
+	var due []store.Trip
+	for _, t := range trips {
+		if _, ok := DueForecast(c.Cfg, t, now); ok {
+			due = append(due, t)
 		}
 	}
 	if len(due) > 0 && c.tripBusy.CompareAndSwap(false, true) {
