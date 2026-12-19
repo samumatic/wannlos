@@ -118,7 +118,8 @@ CREATE TABLE IF NOT EXISTS trips (
 	departure_window  TEXT    NOT NULL, -- HH:MM-HH:MM
 	created_at        TEXT    NOT NULL, -- UTC RFC3339
 	last_check        TEXT    NOT NULL DEFAULT '', -- UTC RFC3339 of the last forecast check
-	note              TEXT    NOT NULL DEFAULT ''  -- why the last check was held back or failed
+	note              TEXT    NOT NULL DEFAULT '', -- why the last check was held back or failed
+	every_min         INTEGER NOT NULL DEFAULT 30  -- minutes between the starts it asks for and the live checks
 );
 
 -- a trip's answers: forecasts per start (predicted) and live drive times on the day (observed)
@@ -135,6 +136,15 @@ CREATE TABLE IF NOT EXISTS trip_samples (
 	error      TEXT
 );
 CREATE INDEX IF NOT EXISTS trip_samples_trip ON trip_samples(trip_id);
+
+-- a user's favourite places (Home, Work), offered first in a trip's address boxes
+CREATE TABLE IF NOT EXISTS places (
+	id      INTEGER PRIMARY KEY,
+	user_id INTEGER NOT NULL,
+	name    TEXT    NOT NULL,
+	coords  TEXT    NOT NULL, -- lat,lon
+	label   TEXT    NOT NULL DEFAULT ''
+);
 
 -- values saved from the settings page; override the built-in defaults
 CREATE TABLE IF NOT EXISTS settings (

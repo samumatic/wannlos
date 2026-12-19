@@ -373,7 +373,7 @@ func (s *Store) SampleCounts(ctx context.Context) (map[int64]int, error) {
 }
 
 // schemaVersion is bumped with each migration in migrate.
-const schemaVersion = 8
+const schemaVersion = 9
 
 // legacyRoute holds the settings keys of the single home <-> work route used before commutes,
 // with the defaults they had, so a database that never saved them migrates like the app behaved.
@@ -436,6 +436,11 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	if v < 9 {
+		if err := migrateV9(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
@@ -479,6 +484,17 @@ func migrateV7(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `ALTER TABLE commutes ADD COLUMN every_min INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
+// v9: each trip has its own interval between starts (a fresh database has the column). Trips
+// were checked every 30 minutes before.
+func migrateV9(ctx context.Context, tx *sql.Tx) error {
+	cols, err := columns(ctx, tx, "trips")
+	if err != nil || cols["every_min"] {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `ALTER TABLE trips ADD COLUMN every_min INTEGER NOT NULL DEFAULT 30`)
 	return err
 }
 

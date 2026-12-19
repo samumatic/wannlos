@@ -84,6 +84,22 @@ func TestPlanTrip(t *testing.T) {
 	}
 }
 
+// A trip checked every 5 minutes asks for every start and adds none around the quickest.
+func TestPlanTripEvery(t *testing.T) {
+	created := time.Date(2026, 12, 7, 22, 10, 0, 0, berlin(t))
+	c, _, st := setup(t, created)
+	tr := trip(t, c, st, created)
+	tr.EveryMin = 5
+	plan := PlanTrip(c.Cfg, tr)
+	if len(TripStarts(tr)) != 109 || plan[0].Calls != 109 || plan[len(plan)-1].Label != "Live every 5 min" || plan[len(plan)-1].Calls != 109 {
+		t.Fatalf("plan: %+v", plan)
+	}
+	tr.EveryMin = 60
+	if plan := PlanTrip(c.Cfg, tr); plan[0].Calls != 10+TripRefineMax {
+		t.Fatalf("hourly: %+v", plan)
+	}
+}
+
 func TestTripForecastRunsOnce(t *testing.T) {
 	created := time.Date(2026, 12, 7, 22, 10, 0, 0, berlin(t))
 	c, _, st := setup(t, created)

@@ -130,9 +130,11 @@
 {{end}}
 
 {{/* addrBoxes wires every .addrwrap box on the page to the address search and returns them by name.
-     Include it inside a <script>. */}}
+     saved (optional) are places offered before anything is typed: {name, label, lat, lon}, a favourite
+     with a name. Include it inside a <script>. */}}
 {{define "addr-js"}}
-  function addrBoxes() {
+  function addrBoxes(saved) {
+    saved = saved || [];
     function debounce(fn, ms) { let t; return function () { clearTimeout(t); const a = arguments; t = setTimeout(() => fn.apply(null, a), ms); }; }
     function mapLink(lat, lon) {
       const a = document.createElement('a');
@@ -171,24 +173,37 @@
         }
         results.forEach(function (p) {
           const li = document.createElement('li');
-          li.innerHTML = {{icon "map-pin"}};
+          li.innerHTML = p.name ? {{icon "home"}} : {{icon "map-pin"}};
+          if (p.name) { const b = document.createElement('b'); b.textContent = p.name; li.append(b, ' '); }
           li.append(p.label);
           li.addEventListener('mousedown', function (e) { e.preventDefault(); pick(p); });
           list.append(li);
         });
         list.hidden = false;
       }
-      const search = debounce(function (text) {
+      const search = debounce(function (text, mine) {
         const my = ++seq;
         fetch('settings/search?q=' + encodeURIComponent(text), { credentials: 'same-origin' })
-          .then(r => r.json()).then(function (d) { if (my === seq && q.value.trim() === text) render(d.results || [], d.error); })
+          .then(r => r.json()).then(function (d) {
+            const rs = (mine || []).concat(d.results || []);
+            if (my === seq && q.value.trim() === text) render(rs, rs.length ? '' : d.error);
+          })
           .catch(function () { if (my === seq) render([], 'Search failed.'); });
       }, 300);
+      // saved places matching what is typed (all of them for an empty box)
+      function savedFor(text) {
+        const t = text.toLowerCase();
+        return saved.filter(function (p) { return !t || (p.name || '').toLowerCase().indexOf(t) >= 0 || p.label.toLowerCase().indexOf(t) >= 0; });
+      }
+      function offerSaved() { if (!q.value.trim() && saved.length && list.hidden) render(saved); }
+      q.addEventListener('focus', offerSaved); q.addEventListener('click', offerSaved);
       q.addEventListener('input', function () {
         coords.value = ''; label.value = ''; setStatus(false);
         const text = q.value.trim();
-        if (text.length < 3 || /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(text)) { close(); return; }
-        search(text);
+        if (/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(text)) { close(); return; }
+        const mine = savedFor(text);
+        if (text.length < 3) { if (mine.length) render(mine); else close(); return; }
+        search(text, mine);
       });
       q.addEventListener('keydown', function (e) {
         const lis = list.querySelectorAll('li:not(.none)');
@@ -202,7 +217,7 @@
         } else if (e.key === 'Escape') { close(); }
       });
       q.addEventListener('blur', close);
-      boxes[box.dataset.name] = { q: q, coords: coords, label: label, status: status };
+      boxes[box.dataset.name] = { q: q, coords: coords, label: label, status: status, pick: pick };
     });
     return boxes;
   }
