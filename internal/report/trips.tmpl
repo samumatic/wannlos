@@ -14,17 +14,17 @@
   </div>
 
   <section class="card" aria-labelledby="plan-h">
-    <div class="card__head"><div><h2 id="plan-h">Plan a trip</h2><p>On one of your commutes, on any day in the next {{.DaysAhead}} days.</p></div></div>
-    {{if not .Options}}<p class="help">{{icon "info-circle"}} Add a commute first: a trip uses its start and destination. <a href="commute">Add commute</a></p>
-    {{else}}
+    <div class="card__head"><div><h2 id="plan-h">Plan a trip</h2><p>Between any two places, or along one of your commutes, from today up to {{.DaysAhead}} days ahead.</p></div></div>
     {{if .NoKey}}<div class="alert alert--warning">{{icon "alert-triangle"}}<span>No traffic key yet: {{if .Admin}}add a Google or TomTom key in <a href="settings">Settings</a>{{else}}ask the admin to add a Google or TomTom key{{end}}. Trips are checked with the same keys as the commutes.</span></div>{{end}}
     {{with index .Errors "full"}}<p class="err" role="alert">{{.}}</p>{{end}}
-    <form method="post" action="trips" class="tp-form" id="trip-form" data-every="{{.Every}}" data-refine="{{.Refine}}" data-today="{{.MinDay}}">
+    <form method="post" action="trips" class="tp-form" id="trip-form" autocomplete="off" data-every="{{.Every}}" data-refine="{{.Refine}}" data-today="{{.MinDay}}">
+      {{if .Options}}
       <div class="field{{if index .Errors "commute"}} field--error{{end}}">
         <label for="tp-commute">{{icon "route"}} Trip</label>
-        <select id="tp-commute" name="commute">{{range .Options}}<option value="{{.ID}}" data-from="{{.From}}" data-to="{{.To}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+        <select id="tp-commute" name="commute"><option value="0"{{if .Custom}} selected{{end}}>Other places…</option>{{range .Options}}<option value="{{.ID}}" data-from="{{.From}}" data-to="{{.To}}"{{if and .Selected (not $.Custom)}} selected{{end}}>{{.Label}}</option>{{end}}</select>
         {{with index .Errors "commute"}}<p class="err">{{.}}</p>{{end}}
       </div>
+      {{else}}<input type="hidden" name="commute" value="0">{{end}}
       <div class="field{{if index .Errors "day"}} field--error{{end}}">
         <label for="tp-day">{{icon "calendar-stats"}} Day</label>
         <input type="date" id="tp-day" name="day" value="{{.Day}}" min="{{.MinDay}}" max="{{.MaxDay}}" required>
@@ -35,10 +35,18 @@
         <div class="tp-row"><input type="time" id="tp-from" name="from" value="{{.From}}" required aria-label="From"><span aria-hidden="true">–</span><input type="time" name="to" value="{{.To}}" required aria-label="To"></div>
         {{with index .Errors "window"}}<p class="err">{{.}}</p>{{end}}
       </div>
+      <div class="tp-places" id="tp-places"{{if not .Custom}} hidden{{end}}>
+        {{template "addr" .Origin}}
+        {{template "addr" .Dest}}
+        <div class="field{{if index .Errors "name"}} field--error{{end}}">
+          <label for="tp-name">{{icon "pencil"}} Name <span class="help">optional</span></label>
+          <input type="text" id="tp-name" name="name" value="{{.Name}}" maxlength="80" placeholder="Start → destination">
+          {{with index .Errors "name"}}<p class="err">{{.}}</p>{{end}}
+        </div>
+      </div>
       <div class="field tp-go"><button class="btn btn--primary" type="submit"{{if or .Full .NoKey}} disabled{{end}}>{{icon "search"}} Plan</button></div>
     </form>
     <p class="help tp-cost">{{icon "info-circle"}} <span id="tp-cost">A forecast asks for every start {{.Every}} min apart, then for the starts next to the two quickest.</span>{{with .Room}} {{.}}{{end}}</p>
-    {{end}}
   </section>
 
   {{if .Upcoming}}
@@ -54,7 +62,10 @@
 {{template "bottom" .}}
 <script>
 (function () {
+  {{template "addr-js"}}
   var form = document.getElementById('trip-form'); if (!form) return;
+  addrBoxes();
+  var places = document.getElementById('tp-places');
   var sel = form.commute, from = form.from, to = form.to, day = form.day, out = document.getElementById('tp-cost');
   var every = +form.dataset.every, refine = +form.dataset.refine, today = Date.parse(form.dataset.today);
   function mins(v) { var p = v.split(':'); return p.length === 2 ? +p[0] * 60 + +p[1] : NaN; }
@@ -70,8 +81,11 @@
     out.textContent = 'About ' + f + ' requests now, then up to ' + (later * f + n) + ' more as the day comes (' +
       (what.length ? 'forecasts ' + what.join(', ') + ', ' : '') + 'live every ' + every + ' min).';
   }
-  sel.addEventListener('change', function () {
-    var o = sel.selectedOptions[0]; if (o) { from.value = o.dataset.from; to.value = o.dataset.to; } cost();
+  if (sel.tagName === 'SELECT') sel.addEventListener('change', function () {
+    var o = sel.selectedOptions[0];
+    places.hidden = sel.value !== '0';
+    if (o && o.dataset.from) { from.value = o.dataset.from; to.value = o.dataset.to; }
+    cost();
   });
   from.addEventListener('input', cost); to.addEventListener('input', cost); day.addEventListener('input', cost);
   cost();

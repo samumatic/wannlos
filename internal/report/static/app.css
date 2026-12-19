@@ -1246,6 +1246,9 @@ form:has(input[name=provider][value=google]:checked) .for-tomtom, form:not(:has(
 .tp-form { display: grid; grid-template-columns: minmax(180px, 1.4fr) minmax(150px, 1fr) auto auto; gap: var(--space-16); align-items: start; }
 .tp-row { display: flex; align-items: center; gap: var(--space-6); color: var(--color-fg-muted); }
 .tp-go { align-self: start; padding-top: 25px; }
+.tp-places { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(160px, 0.8fr); gap: var(--space-16); align-items: start; }
+.tp-places[hidden] { display: none; }
+.tp-places .status { font-size: 12px; }
 .tp-cost { display: flex; gap: var(--space-6); align-items: flex-start; } .tp-cost .ico { flex: none; margin-top: 2px; width: 15px; height: 15px; }
 .tp-list { display: grid; gap: var(--space-8); }
 .tp-row-card { display: grid; grid-template-columns: 56px minmax(0, 1fr) 96px minmax(150px, auto) 18px; align-items: center; gap: var(--space-16);
@@ -1287,6 +1290,7 @@ form:has(input[name=provider][value=google]:checked) .for-tomtom, form:not(:has(
 }
 @media (max-width: 560px) {
   .tp-form { grid-template-columns: minmax(0, 1fr); }
+  .tp-places { grid-template-columns: minmax(0, 1fr); }
   .tp-go .btn { width: 100%; }
   .tp-row-card { grid-template-columns: 48px minmax(0, 1fr) auto; grid-template-areas: "d m l" "d s s"; gap: var(--space-6) var(--space-12); }
   .tp-row-card .tp-day { grid-area: d; align-self: start; } .tp-row-card .tp-main { grid-area: m; } .tp-row-card .tp-leave { grid-area: l; text-align: right; }
