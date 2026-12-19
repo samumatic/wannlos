@@ -110,3 +110,100 @@
 })();
 </script>
 {{end}}
+
+{{/* An address box with search suggestions (commute form, trips form). */}}
+{{define "addr"}}
+<div class="field addrwrap{{if .Error}} field--error{{end}}" data-name="{{.Name}}">
+  <label for="{{.Name}}_q">{{if eq .Name "origin"}}{{icon "home"}}{{else}}{{icon "map-pin"}}{{end}} {{.Title}}</label>
+  <div class="addr">
+    {{icon "search"}}
+    <input type="text" id="{{.Name}}_q" name="{{.Name}}_q" value="{{.Query}}" placeholder="Street, number, town or a place name" spellcheck="false">
+    <input type="hidden" name="{{.Name}}_coords" value="{{.Coords}}">
+    <input type="hidden" name="{{.Name}}_label" value="{{.Label}}">
+    <ul class="sugg" hidden></ul>
+  </div>
+  {{if .Error}}<p class="status err">{{.Error}}</p>
+  {{else if .Verified}}<p class="status"><span class="badge badge--success">✓ Found</span> <a href="{{.MapURL}}" target="_blank" rel="noopener">show on map</a></p>
+  {{else if .Query}}<p class="status">Not verified: kept as typed. Pick a suggestion to pin the exact spot.</p>
+  {{else}}<p class="status"></p>{{end}}
+</div>
+{{end}}
+
+{{/* addrBoxes wires every .addrwrap box on the page to the address search and returns them by name.
+     Include it inside a <script>. */}}
+{{define "addr-js"}}
+  function addrBoxes() {
+    function debounce(fn, ms) { let t; return function () { clearTimeout(t); const a = arguments; t = setTimeout(() => fn.apply(null, a), ms); }; }
+    function mapLink(lat, lon) {
+      const a = document.createElement('a');
+      a.href = 'https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lon + '#map=17/' + lat + '/' + lon;
+      a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'show on map';
+      return a;
+    }
+    const boxes = {};
+    document.querySelectorAll('.addrwrap').forEach(function (box) {
+      const q = box.querySelector('input[type=text]');
+      const coords = box.querySelector('input[name$=_coords]');
+      const label = box.querySelector('input[name$=_label]');
+      const status = box.querySelector('.status');
+      const list = box.querySelector('.sugg');
+      let items = [], active = -1, seq = 0;
+      function close() { list.hidden = true; list.innerHTML = ''; items = []; active = -1; }
+      function setStatus(ok, lat, lon) {
+        status.className = 'status'; status.innerHTML = '';
+        if (ok) {
+          const s = document.createElement('span'); s.className = 'badge badge--success'; s.textContent = '✓ Found';
+          status.append(s, ' ', mapLink(lat, lon));
+        } else if (q.value.trim()) {
+          status.textContent = 'Not verified yet: pick a suggestion, or it is looked up when you save.';
+        }
+      }
+      function pick(p) {
+        q.value = p.label; label.value = p.label; coords.value = p.lat.toFixed(6) + ',' + p.lon.toFixed(6);
+        setStatus(true, p.lat, p.lon); close();
+      }
+      function render(results, err) {
+        list.innerHTML = ''; items = results; active = -1;
+        if (err || !results.length) {
+          const li = document.createElement('li'); li.className = 'none';
+          li.textContent = err || 'No place found. Check the spelling.';
+          list.append(li);
+        }
+        results.forEach(function (p) {
+          const li = document.createElement('li');
+          li.innerHTML = {{icon "map-pin"}};
+          li.append(p.label);
+          li.addEventListener('mousedown', function (e) { e.preventDefault(); pick(p); });
+          list.append(li);
+        });
+        list.hidden = false;
+      }
+      const search = debounce(function (text) {
+        const my = ++seq;
+        fetch('settings/search?q=' + encodeURIComponent(text), { credentials: 'same-origin' })
+          .then(r => r.json()).then(function (d) { if (my === seq && q.value.trim() === text) render(d.results || [], d.error); })
+          .catch(function () { if (my === seq) render([], 'Search failed.'); });
+      }, 300);
+      q.addEventListener('input', function () {
+        coords.value = ''; label.value = ''; setStatus(false);
+        const text = q.value.trim();
+        if (text.length < 3 || /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(text)) { close(); return; }
+        search(text);
+      });
+      q.addEventListener('keydown', function (e) {
+        const lis = list.querySelectorAll('li:not(.none)');
+        if (list.hidden || !lis.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          active = (active + (e.key === 'ArrowDown' ? 1 : lis.length - 1)) % lis.length;
+          lis.forEach((li, i) => li.classList.toggle('active', i === active));
+        } else if (e.key === 'Enter' && active >= 0) {
+          e.preventDefault(); pick(items[active]);
+        } else if (e.key === 'Escape') { close(); }
+      });
+      q.addEventListener('blur', close);
+      boxes[box.dataset.name] = { q: q, coords: coords, label: label, status: status };
+    });
+    return boxes;
+  }
+{{end}}

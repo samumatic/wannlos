@@ -92,6 +92,71 @@ func TestTripFlow(t *testing.T) {
 	}
 }
 
+// A trip between two places typed in the form, with no commute needed.
+func TestTripAnyPlaces(t *testing.T) {
+	srv, live, st := settingsServer(t)
+	ctx := context.Background()
+	c := client(t)
+	register(t, c, srv)
+	if code, _ := do(t, c, srv, "POST", "/settings", baseForm()); code != 200 {
+		t.Fatalf("settings: %d", code)
+	}
+	code, body := do(t, c, srv, "GET", "/trips", nil)
+	if code != 200 || !strings.Contains(body, `name="commute" value="0"`) || !strings.Contains(body, `id="origin_q"`) ||
+		strings.Contains(body, `id="tp-places" hidden`) || strings.Contains(body, "Add a commute first") {
+		t.Fatalf("trips page without commutes: %d\n%s", code, body)
+	}
+
+	tomorrow := time.Now().In(live.Get().Location).AddDate(0, 0, 1).Format("2006-01-02")
+	form := func(origin, dest, name string) url.Values {
+		return url.Values{"commute": {"0"}, "day": {tomorrow}, "from": {"14:00"}, "to": {"18:00"},
+			"origin_q": {origin}, "dest_q": {dest}, "name": {name}}
+	}
+	code, body = do(t, c, srv, "POST", "/trips", form("Hamburg Hbf", "", ""))
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Enter an address or pick a suggestion.") ||
+		!strings.Contains(body, `value="Resolved Hamburg Hbf"`) {
+		t.Fatalf("no destination: %d\n%s", code, body)
+	}
+	if code, body := do(t, c, srv, "POST", "/trips", form("Nowhere at all", "Kiel", "")); code != http.StatusUnprocessableEntity ||
+		!strings.Contains(body, "no place found") {
+		t.Fatalf("unknown place: %d", code)
+	}
+	if code, body := do(t, c, srv, "POST", "/trips", form("53.55,10.0", "53.55,10.0", "")); code != http.StatusUnprocessableEntity ||
+		!strings.Contains(body, "Start and destination are the same place.") {
+		t.Fatalf("same place: %d", code)
+	}
+
+	// a picked suggestion keeps its spot; anything typed is looked up
+	picked := form("Hamburg Hbf", "Kiel", "")
+	picked.Set("origin_coords", "53.552700,10.006700")
+	picked.Set("origin_label", "Hamburg Hbf")
+	code, where := do(t, c, srv, "POST", "/trips", picked)
+	if code != http.StatusSeeOther || where != "/trips/1" {
+		t.Fatalf("plan: %d %s", code, where)
+	}
+	tr, err := st.TripOf(ctx, 1, 1)
+	if err != nil || tr.CommuteID != 0 || tr.Origin != "53.552700,10.006700" || tr.OriginLabel != "Hamburg Hbf" ||
+		tr.Destination != "52.400000,13.400000" || tr.DestinationLabel != "Resolved Kiel" || tr.Name != "Hamburg Hbf → Resolved Kiel" ||
+		tr.Window.String() != "14:00-18:00" {
+		t.Fatalf("stored %+v %v", tr, err)
+	}
+	if code, where := do(t, c, srv, "POST", "/trips", form("53.55,10.0", "Kiel", "Sunday drive")); code != http.StatusSeeOther || where != "/trips/2" {
+		t.Fatalf("named: %d %s", code, where)
+	}
+	if tr, _ := st.TripOf(ctx, 1, 2); tr.Name != "Sunday drive" {
+		t.Fatalf("name %q", tr.Name)
+	}
+
+	// with a commute, the form still offers it, and other places come first
+	if code, _ := do(t, c, srv, "POST", "/commute", commuteValues()); code != http.StatusSeeOther {
+		t.Fatalf("commute: %d", code)
+	}
+	code, body = do(t, c, srv, "GET", "/trips", nil)
+	if code != 200 || !strings.Contains(body, `<option value="0" selected>Other places…</option>`) || !strings.Contains(body, `>To work</option>`) {
+		t.Fatalf("trips page with a commute: %d\n%s", code, body)
+	}
+}
+
 func TestTripAnswers(t *testing.T) {
 	at1 := time.Date(2026, 12, 7, 22, 0, 0, 0, time.UTC)
 	at2 := at1.Add(48 * time.Hour)

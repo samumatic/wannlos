@@ -50,6 +50,9 @@ type tripRow struct {
 type tripsView struct {
 	shell
 	Options        []tripOption
+	Custom         bool     // the trip goes between places typed in the form, not along a commute
+	Name           string   // a custom trip's name; "" = from its places
+	Origin, Dest   addrView // a custom trip's places
 	Day, From, To  string
 	MinDay, MaxDay string
 	Errors         map[string]string
@@ -74,8 +77,10 @@ func (s *Server) renderTrips(w http.ResponseWriter, r *http.Request, code int, f
 	v := tripsView{shell: s.frame(r, "trips"), Every: int(collector.TripEvery / time.Minute), Refine: collector.TripRefineMax, MaxTrips: collector.TripsPerUser, DaysAhead: collector.TripDaysAhead,
 		MinDay: now.Format("2006-01-02"), MaxDay: now.AddDate(0, 0, collector.TripDaysAhead).Format("2006-01-02"),
 		NoKey: cfg.Validate() != nil}
+	v.Origin, v.Dest = newAddr("origin", "Start", "", ""), newAddr("dest", "Destination", "", "")
 	if form != nil {
 		v.Day, v.From, v.To, v.Errors = form.Day, form.From, form.To, form.Errors
+		v.Custom, v.Name, v.Origin, v.Dest = form.Custom, form.Name, form.Origin, form.Dest
 	}
 	commutes, err := s.Store.CommutesOf(ctx, uid(r))
 	if err != nil {
@@ -102,6 +107,12 @@ func (s *Server) renderTrips(w http.ResponseWriter, r *http.Request, code int, f
 	}
 	if v.Day == "" {
 		v.Day = now.AddDate(0, 0, 1).Format("2006-01-02")
+	}
+	if form == nil || len(v.Options) == 0 {
+		v.Custom = true // between any two places, unless a commute was picked
+	}
+	if v.From == "" && v.Custom {
+		v.From, v.To = "09:00", "12:00"
 	}
 	if v.From == "" && len(v.Options) > 0 {
 		o := v.Options[0]
@@ -243,9 +254,15 @@ func (s *Server) tripsPost(w http.ResponseWriter, r *http.Request) {
 		To: strings.TrimSpace(r.PostFormValue("to")), Errors: map[string]string{}}
 	id, _ := strconv.ParseInt(r.PostFormValue("commute"), 10, 64)
 	f.Options = []tripOption{{ID: id}}
-	cm, err := s.Store.CommuteOf(ctx, uid(r), id)
-	if err != nil || !cm.Ready() {
+	var trip store.Trip
+	if id == 0 {
+		f.Custom = true
+		trip, f.Name, f.Origin, f.Dest = s.customTrip(ctx, cfg, r, f.Errors)
+	} else if cm, err := s.Store.CommuteOf(ctx, uid(r), id); err != nil || !cm.Ready() {
 		f.Errors["commute"] = "Pick one of your commutes."
+	} else {
+		trip = store.Trip{CommuteID: cm.ID, Name: cm.Name, Origin: cm.Origin, OriginLabel: cm.OriginLabel,
+			Destination: cm.Destination, DestinationLabel: cm.DestinationLabel}
 	}
 	day, err := time.ParseInLocation("2006-01-02", f.Day, cfg.Location)
 	today := now.Format("2006-01-02")
@@ -284,15 +301,57 @@ func (s *Server) tripsPost(w http.ResponseWriter, r *http.Request) {
 		s.renderTrips(w, r, http.StatusUnprocessableEntity, f)
 		return
 	}
-	tid, err := s.Store.CreateTrip(ctx, store.Trip{UserID: uid(r), CommuteID: cm.ID, Name: cm.Name, Origin: cm.Origin,
-		OriginLabel: cm.OriginLabel, Destination: cm.Destination, DestinationLabel: cm.DestinationLabel, Day: f.Day,
-		Window: w8, Created: s.now()})
+	trip.UserID, trip.Day, trip.Window, trip.Created = uid(r), f.Day, w8, s.now()
+	tid, err := s.Store.CreateTrip(ctx, trip)
 	if err != nil {
 		slog.Error("create trip", "err", err)
 		http.Error(w, "saving the trip failed", http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, "trips/"+strconv.FormatInt(tid, 10), http.StatusSeeOther)
+}
+
+// customTrip reads a trip between two places typed in the form, the way the commute form does:
+// a picked suggestion keeps its spot, anything typed is looked up. Errors go into errs under
+// origin and dest; the boxes come back as typed, to show the form again.
+func (s *Server) customTrip(ctx context.Context, cfg *config.Config, r *http.Request, errs map[string]string) (store.Trip, string, addrView, addrView) {
+	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
+	name := f("name")
+	if len([]rune(name)) > 80 {
+		errs["name"] = "Keep the name to 80 characters."
+	}
+	var t store.Trip
+	boxes := []struct {
+		view       addrView
+		dst, label *string
+	}{{newAddr("origin", "Start", "", ""), &t.Origin, &t.OriginLabel}, {newAddr("dest", "Destination", "", ""), &t.Destination, &t.DestinationLabel}}
+	searchers := s.searchers(cfg)
+	for i := range boxes {
+		b := &boxes[i]
+		q := f(b.view.Name + "_q")
+		b.view.Query = q
+		if q == "" {
+			b.view.Error = "Enter an address or pick a suggestion."
+		} else if coords, label, _, err := resolveAddress(ctx, searchers, q, f(b.view.Name+"_coords"), f(b.view.Name+"_label"), "", ""); err != nil {
+			b.view.Error = err.Error()
+		} else {
+			*b.dst, *b.label = coords, label
+			b.view = newAddr(b.view.Name, b.view.Title, coords, label)
+		}
+	}
+	if boxes[0].view.Error == "" && boxes[1].view.Error == "" && t.Origin == t.Destination {
+		boxes[1].view.Error = "Start and destination are the same place."
+	}
+	for _, b := range boxes {
+		if b.view.Error != "" {
+			errs[b.view.Name] = b.view.Error
+		}
+	}
+	t.Name = name
+	if t.Name == "" {
+		t.Name = tripRoute(store.Trip{OriginLabel: placeLabel(boxes[0].view), DestinationLabel: placeLabel(boxes[1].view)})
+	}
+	return t, name, boxes[0].view, boxes[1].view
 }
 
 // tripDelete removes one of the user's trips.
