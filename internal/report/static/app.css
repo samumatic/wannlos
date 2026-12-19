@@ -1263,7 +1263,9 @@ form:has(input[name=provider][value=google]:checked) .for-tomtom, form:not(:has(
 .tp-leave span { font-size: 12px; color: var(--color-fg-muted); } .tp-leave b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tp-state { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
 .tp-state .help { font-size: 12px; }
-.tl-bar { --c: var(--color-chart-blue); fill: var(--c); }
+.tchart .tl-line { stroke: var(--color-chart-blue); }
+.tchart .tl-area { fill: color-mix(in srgb, var(--color-chart-blue) 12%, transparent); stroke: none; }
+.tl-pt { --c: var(--color-chart-blue); fill: var(--c); stroke: var(--color-bg-surface); stroke-width: 1.5; }
 .tl-best { --c: var(--color-chart-green); }
 .tl-alt { --c: color-mix(in srgb, var(--color-chart-green) 50%, var(--color-bg-surface)); }
 .tl-slow { --c: var(--color-chart-orange); }
@@ -1271,7 +1273,7 @@ form:has(input[name=provider][value=google]:checked) .for-tomtom, form:not(:has(
 .tl-live { --c: var(--color-fg-default); fill: var(--c); stroke: var(--color-bg-surface); stroke-width: 2; }
 .tchart .tl-band { fill: color-mix(in srgb, var(--color-chart-orange) 9%, transparent); }
 .tchart .tl-band__label { fill: var(--color-warning-fg); font-weight: 500; }
-.tchart .col:hover .tl-bar, .tchart .col.is-active .tl-bar { opacity: .8; }
+.tchart .col:hover .tl-pt, .tchart .col.is-active .tl-pt { stroke: var(--c); stroke-width: 4; stroke-opacity: .35; }
 .tp-tl { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-16); margin: 0; padding: 0; list-style: none; }
 .tp-tl li { position: relative; display: flex; flex-direction: column; gap: 2px; padding-top: 24px; font-size: 13px; }
 .tp-tl li::before { content: ""; position: absolute; top: 4px; left: 0; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--color-fg-subtle); background: var(--color-bg-surface); }

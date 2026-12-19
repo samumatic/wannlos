@@ -36,7 +36,7 @@
     <ul class="legend">{{range .Legend}}<li class="{{.Class}}"><i></i>{{.Name}}</li>{{end}}</ul>
   </section>
   {{else if .Waiting}}
-  <section class="card"><div class="next--empty"><span class="stat__icon">{{icon "loader"}}</span><p><b>First forecast on its way.</b> {{if .Note}}It runs as soon as requests are free again.{{else}}It runs within a minute; reload the page to see it.{{end}}</p></div></section>
+  <section class="card"><div class="next--empty"><span class="stat__icon">{{icon "loader"}}</span><p><b>First forecast on its way.</b> {{if .Note}}It runs as soon as requests are free again.{{else}}It runs within a minute, and this page shows it as soon as it is in.{{end}}</p></div></section>
   {{else}}
   <section class="card"><div class="next--empty"><span class="stat__icon">{{icon "info-circle"}}</span><p><b>No forecast for this trip.</b> No check answered before the day was over.</p></div></section>
   {{end}}
@@ -46,5 +46,21 @@
     <ol class="tp-tl">{{range .Checks}}<li{{if .Done}} class="is-done"{{end}}><b>{{.When}}</b><span>{{.What}}</span></li>{{end}}</ol>
   </section>
 {{template "bottom" .}}
+{{if .Poll}}<script>
+// Reload when a check has run (the first forecast, a later one, a live drive time), so the page
+// never needs a manual reload. Only asks while the page is in view.
+(function () {
+  var state = {{.State}}, every = {{.Poll}} * 1000, url = 'trips/{{.T.ID}}/state', busy = false;
+  function check() {
+    if (busy || document.visibilityState !== 'visible') return;
+    busy = true;
+    fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.state && d.state !== state) location.reload(); })
+      .catch(function () {}).then(function () { busy = false; });
+  }
+  setInterval(check, every);
+  document.addEventListener('visibilitychange', check);
+})();
+</script>{{end}}
 </body>
 </html>

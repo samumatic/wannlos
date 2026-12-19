@@ -57,6 +57,29 @@ func TestTripFlow(t *testing.T) {
 		t.Fatalf("trip page: %d\n%s", code, body)
 	}
 
+	// an open trip page asks for news and reloads when a check has run
+	if _, body := do(t, c, srv, "GET", "/trips/1", nil); !strings.Contains(body, "trips/1/state") || strings.Contains(body, "reload the page") {
+		t.Fatalf("trip page polls: %s", body)
+	}
+	state := func() string {
+		code, body := do(t, c, srv, "GET", "/trips/1/state", nil)
+		if code != 200 || !strings.Contains(body, `"state":`) {
+			t.Fatalf("state: %d %s", code, body)
+		}
+		return body
+	}
+	before := state()
+	if err := st.InsertTripSample(ctx, store.TripSample{TripID: 1, CheckAt: time.Now(), Kind: "predicted", Provider: "tomtom",
+		Slot: tr.Window.From, DurationS: 3600}); err != nil {
+		t.Fatal(err)
+	}
+	if state() == before {
+		t.Fatal("state unchanged after an answer")
+	}
+	if code, body := do(t, c, srv, "GET", "/trips/1", nil); code != 200 || !strings.Contains(body, `class="line tl-line"`) || strings.Contains(body, "tl-bar") {
+		t.Fatalf("trip chart is not a line: %d", code)
+	}
+
 	// someone else's trip: not shown, not deleted
 	w, _ := slots.ParseWindow("12:00-21:00")
 	other, err := st.CreateTrip(ctx, store.Trip{UserID: 99, Name: "Theirs", Origin: "a", Destination: "b", Day: tomorrow, Window: w, Created: time.Now()})

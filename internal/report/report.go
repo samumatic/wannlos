@@ -208,6 +208,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /trips", s.member(http.HandlerFunc(s.tripsGet)))
 	mux.Handle("POST /trips", s.member(http.HandlerFunc(s.tripsPost)))
 	mux.Handle("GET /trips/{id}", s.member(http.HandlerFunc(s.tripGet)))
+	mux.Handle("GET /trips/{id}/state", s.member(http.HandlerFunc(s.tripStateGet)))
 	mux.Handle("POST /trips/{id}/delete", s.member(http.HandlerFunc(s.tripDelete)))
 	mux.Handle("GET /commute", s.member(http.HandlerFunc(s.commuteGet)))
 	mux.Handle("POST /commute", s.member(http.HandlerFunc(s.commutePost)))

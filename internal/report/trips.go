@@ -2,6 +2,7 @@ package report
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"html"
@@ -383,6 +384,8 @@ type tripFact struct {
 type tripDetail struct {
 	shell
 	T         store.Trip
+	State     string // what the page shows, as tripState; the page reloads when it changes
+	Poll      int    // seconds between the page's checks for news; 0 = none (the trip is over)
 	Heading   string
 	Route     string
 	Chips     []headChip
@@ -504,7 +507,42 @@ func (s *Server) tripGet(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Checks = append(v.Checks, row)
 	}
+	v.State = tripState(t, xs)
+	switch {
+	case v.Past:
+	case v.Waiting || t.Day == now.Format("2006-01-02"):
+		v.Poll = 10 // the first forecast lands within a minute; live checks come every 30 min
+	default:
+		v.Poll = 60
+	}
 	render(w, tripPage, http.StatusOK, v)
+}
+
+// tripState sums up what a trip's page shows: its answers and its last check. It changes when a
+// check has run, so an open trip page knows to reload.
+func tripState(t store.Trip, xs []store.TripSample) string {
+	return fmt.Sprintf("%d-%d-%x", len(xs), t.LastCheck.Unix(), sha256.Sum256([]byte(t.Note)))
+}
+
+// tripStateGet answers an open trip page asking whether there is news.
+func (s *Server) tripStateGet(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	t, err := s.Store.TripOf(r.Context(), uid(r), id)
+	if errors.Is(err, store.ErrNoTrip) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "trip failed", http.StatusInternalServerError)
+		return
+	}
+	xs, err := s.Store.TripSamples(r.Context(), t.ID)
+	if err != nil {
+		http.Error(w, "trip failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]string{"state": tripState(t, xs)})
 }
 
 func relDay(d, now time.Time) string {
@@ -722,7 +760,7 @@ func (a answers) Accuracy() *accuracy {
 // dots are the live answers on the day.
 func tripChart(w slots.Window, a answers) template.HTML {
 	f := a.Latest
-	const W, H = 640, 250 // narrower than SizeWide: on a phone the bars and labels must stay readable
+	const W, H = 640, 250 // narrower than SizeWide: on a phone the points and labels must stay readable
 	lo, hi := math.Inf(1), math.Inf(-1)
 	span := func(s slots.Clock) (float64, float64) {
 		l, h := math.Inf(1), math.Inf(-1)
@@ -745,7 +783,7 @@ func tripChart(w slots.Window, a answers) template.HTML {
 		ymin = math.Max(0, ymin-ystep)
 	}
 	pw, ph := float64(W-padL-padR), float64(H-padT-padB)
-	unit := 10.0 // minutes a bar slot stands for
+	unit := 10.0 // minutes one slot of the x axis stands for
 	slotsN := float64(int(w.To-w.From))/unit + 1
 	slotW := pw / slotsN
 	x := func(c slots.Clock) float64 { return padL + slotW*(float64(int(c-w.From))/unit+0.5) }
@@ -772,19 +810,37 @@ func tripChart(w slots.Window, a answers) template.HTML {
 	}
 	best := f.Best()
 	early, hasEarly := f.Earlier()
-	bw := math.Min(slotW*2.2, math.Max(4, slotW*0.8))
-	for _, s := range f.Starts() {
+	// the forecast as a line through its starts, with a light area under it
+	var d strings.Builder
+	starts := f.Starts()
+	for i, s := range starts {
+		cmd := "L"
+		if i == 0 {
+			cmd = "M"
+		}
+		fmt.Fprintf(&d, "%s%.1f %.1f ", cmd, x(s), y(f.Min[s]))
+	}
+	if len(starts) > 0 {
+		first, last := starts[0], starts[len(starts)-1]
+		fmt.Fprintf(&b, `<path class="tl-area" d="%sL%.1f %.1f L%.1f %.1f Z"/>`, d.String(), x(last), y(ymin), x(first), y(ymin))
+		fmt.Fprintf(&b, `<path class="line tl-line" d="%s"/>`, strings.TrimSpace(d.String()))
+	}
+	for _, s := range starts {
 		v := f.Min[s]
-		cls := "tl-bar"
+		cls, r := "tl-pt", 3.0
 		switch {
 		case s == best:
-			cls += " tl-best"
+			cls, r = cls+" tl-best", 6
 		case hasEarly && s == early:
-			cls += " tl-alt"
+			cls, r = cls+" tl-alt", 5
 		case f.slow(s):
 			cls += " tl-slow"
 		}
-		rows := [][3]string{{strings.TrimPrefix(cls, "tl-bar "), "Forecast", fmtMin(v)}}
+		swatch := strings.TrimSpace(strings.TrimPrefix(cls, "tl-pt"))
+		if swatch == "" {
+			swatch = "tl-pt"
+		}
+		rows := [][3]string{{swatch, "Forecast", fmtMin(v)}}
 		var extra strings.Builder
 		if l, h := span(s); h-l >= 1 {
 			fmt.Fprintf(&extra, `<line class="tl-range" x1="%.1f" x2="%.1f" y1="%.1f" y2="%.1f"/>`, x(s), x(s), y(h), y(l))
@@ -795,9 +851,9 @@ func tripChart(w slots.Window, a answers) template.HTML {
 			rows = append(rows, [3]string{"tl-live", "Live", fmtMin(lv)})
 		}
 		head := "Leave " + s.String()
-		fmt.Fprintf(&b, `<g class="col" data-x="%s" data-rows="%s"><rect class="hit" x="%.1f" y="%d" width="%.1f" height="%.1f"/><rect class="%s" x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="3"/>%s<title>%s: %s</title></g>`,
+		fmt.Fprintf(&b, `<g class="col" data-x="%s" data-rows="%s"><rect class="hit" x="%.1f" y="%d" width="%.1f" height="%.1f"/>%s<circle class="%s" cx="%.1f" cy="%.1f" r="%.1f"/><title>%s: %s</title></g>`,
 			html.EscapeString(head), html.EscapeString(tipRows(rows)), x(s)-slotW/2, padT, slotW, ph,
-			cls, x(s)-bw/2, y(v), bw, y(ymin)-y(v), extra.String(), html.EscapeString(head), fmtMin(v))
+			extra.String(), cls, x(s), y(v), r, html.EscapeString(head), fmtMin(v))
 	}
 	// live answers at starts the forecast did not ask for
 	for s, lv := range a.Live {
