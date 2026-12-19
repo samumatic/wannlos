@@ -5,11 +5,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"html"
 	"html/template"
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -60,7 +60,6 @@ type tripsView struct {
 	EveryMin       int
 	EveryOpts      []int
 	Saved          []savedPlace
-	Favs           []store.Place
 	MinDay, MaxDay string
 	Errors         map[string]string
 	Upcoming, Done []tripRow
@@ -118,11 +117,6 @@ func (s *Server) renderTrips(w http.ResponseWriter, r *http.Request, code int, f
 		return
 	}
 	v.Saved = saved
-	if v.Favs, err = s.Store.PlacesOf(ctx, uid(r)); err != nil {
-		slog.Error("trips", "err", err)
-		http.Error(w, "trips failed", http.StatusInternalServerError)
-		return
-	}
 	trips, err := s.Store.TripsOf(ctx, uid(r))
 	if err != nil {
 		slog.Error("trips", "err", err)
@@ -315,6 +309,7 @@ func (s *Server) tripsPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "saving the trip failed", http.StatusInternalServerError)
 		return
 	}
+	s.nudgeTrips()
 	http.Redirect(w, r, "trips/"+strconv.FormatInt(tid, 10), http.StatusSeeOther)
 }
 
@@ -348,7 +343,17 @@ func (s *Server) tripPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "saving the trip failed", http.StatusInternalServerError)
 		return
 	}
+	if fresh {
+		s.nudgeTrips()
+	}
 	http.Redirect(w, r, strconv.FormatInt(id, 10), http.StatusSeeOther) // /trips/{id}
+}
+
+// nudgeTrips has the collector start a just-planned trip's forecast now, not on the next minute.
+func (s *Server) nudgeTrips() {
+	if s.NudgeTrips != nil {
+		s.NudgeTrips()
+	}
 }
 
 // readTrip reads and checks the trip form. Places are read the way the commute form reads them: a
@@ -434,7 +439,7 @@ func (s *Server) readTrip(r *http.Request) (store.Trip, *tripsView) {
 	return t, f
 }
 
-// placesPost saves a favourite place picked in the trip form.
+// placesPost saves a favourite place picked in the trip form (its ☆), and answers in JSON.
 func (s *Server) placesPost(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	coords := strings.TrimSpace(r.PostFormValue("coords"))
@@ -460,16 +465,16 @@ func (s *Server) placesPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(errs) > 0 {
-		s.renderTrips(w, r, http.StatusUnprocessableEntity, &tripsView{Errors: errs, Day: s.now().In(s.Live.Get().Location).AddDate(0, 0, 1).Format("2006-01-02"),
-			From: "09:00", To: "12:00", EveryMin: store.TripEveryDefault, Origin: newAddr("origin", "Start", "", ""), Dest: newAddr("dest", "Destination", "", "")})
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": errs["fav"]})
 		return
 	}
-	if _, err := s.Store.CreatePlace(r.Context(), store.Place{UserID: uid(r), Name: name, Coords: coords, Label: label}); err != nil {
+	id, err := s.Store.CreatePlace(r.Context(), store.Place{UserID: uid(r), Name: name, Coords: coords, Label: label})
+	if err != nil {
 		slog.Error("create place", "err", err)
-		http.Error(w, "saving the place failed", http.StatusInternalServerError)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Saving the place failed."})
 		return
 	}
-	http.Redirect(w, r, "trips#fav-h", http.StatusSeeOther)
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "name": name})
 }
 
 // maxFavs is how many favourite places one account may keep.
@@ -485,7 +490,7 @@ func (s *Server) placeDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "removing the place failed", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "../../trips#fav-h", http.StatusSeeOther)
+	http.Redirect(w, r, "../../profile?done="+url.QueryEscape("Favourite removed")+"#places", http.StatusSeeOther)
 }
 
 // tripDelete removes one of the user's trips.
@@ -519,6 +524,7 @@ type tripDetail struct {
 	T         store.Trip
 	State     string // what the page shows, as tripState; the page reloads when it changes
 	Poll      int    // seconds between the page's checks for news; 0 = none (the trip is over)
+	Progress  tripProgress
 	Heading   string
 	Route     string
 	Chips     []headChip
@@ -580,7 +586,13 @@ func (s *Server) tripGet(w http.ResponseWriter, r *http.Request) {
 	for _, ch := range collector.PlanTrip(cfg, t) {
 		v.CallsPlan += ch.Calls
 	}
-	a := analyse(xs)
+	v.Progress = tripProgressOf(cfg, t, xs, now)
+	shown := xs
+	if v.Progress.Phase == "running" {
+		// the headline and chart show the last finished forecast; the running one draws in as it comes
+		shown = settled(xs, t)
+	}
+	a := analyse(shown)
 	v.Live = len(a.Live)
 	if f := a.Latest; f != nil {
 		v.F = f
@@ -605,7 +617,7 @@ func (s *Server) tripGet(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Facts = append(v.Facts, tripFact{"Requests so far", template.HTML(fmt.Sprintf("%d of about %d", v.CallsUsed, v.CallsPlan))})
 		v.Changed = a.Changed()
-		v.Chart = tripChart(t.Window, a)
+		v.Chart = tripChart(t, a)
 		v.Legend = []legendItem{{"Best start", "tl-best"}}
 		if _, ok := f.Earlier(); ok {
 			v.Legend = append(v.Legend, legendItem{"Earlier option", "tl-alt"})
@@ -636,19 +648,74 @@ func (s *Server) tripGet(w http.ResponseWriter, r *http.Request) {
 		case "live":
 			row.Done = !ch.End.After(now)
 			row.When = ch.At.Format("Mon ") + ch.At.Format("15:04") + "–" + ch.End.Format("15:04")
-			row.What = fmt.Sprintf("Live every 30 min · up to %d requests", ch.Calls)
+			row.What = fmt.Sprintf("%s · up to %d requests", ch.Label, ch.Calls)
 		}
 		v.Checks = append(v.Checks, row)
 	}
 	v.State = tripState(t, xs)
 	switch {
 	case v.Past:
+	case v.Progress.Phase != "":
+		v.Poll = 2 // a forecast is starting or running: show its progress
 	case v.Waiting || t.Day == now.Format("2006-01-02"):
 		v.Poll = 10 // the first forecast lands within a minute; live checks come every 30 min
 	default:
 		v.Poll = 60
 	}
 	render(w, tripPage, http.StatusOK, v)
+}
+
+// tripProgress is how far a trip's forecast has come, for the progress card.
+type tripProgress struct {
+	Phase    string `json:"phase"`              // "" (nothing running) | starting | running
+	Done     int    `json:"done"`               // starts answered (or failed) so far
+	Total    int    `json:"total"`              // about how many it asks for
+	Provider string `json:"provider,omitempty"` // who it asks
+	Pct      int    `json:"pct"`
+}
+
+// tripProgressOf finds a forecast of t that is running (answers newer than its last finished check)
+// or due to start (planned and not run yet, with requests free).
+func tripProgressOf(cfg *config.Config, t store.Trip, xs []store.TripSample, now time.Time) tripProgress {
+	var at time.Time
+	var p tripProgress
+	for _, x := range xs {
+		if x.Kind == "predicted" && x.CheckAt.After(t.LastCheck) {
+			if x.CheckAt.After(at) {
+				at, p.Done = x.CheckAt, 0
+			}
+			if x.CheckAt.Equal(at) {
+				p.Done++
+				p.Provider = providerName(x.Provider)
+			}
+		}
+	}
+	switch {
+	case !at.IsZero():
+		p.Phase = "running"
+		p.Total = max(p.Done, collector.ForecastSize(cfg, t, at))
+	case t.Note == "":
+		if _, due := collector.DueForecast(cfg, t, now); due {
+			p.Phase = "starting"
+			p.Total = collector.ForecastSize(cfg, t, now)
+		}
+	}
+	if p.Total > 0 {
+		p.Pct = min(100, p.Done*100/p.Total)
+	}
+	return p
+}
+
+// settled leaves out the answers of a forecast that is still running.
+func settled(xs []store.TripSample, t store.Trip) []store.TripSample {
+	var out []store.TripSample
+	for _, x := range xs {
+		if x.Kind == "predicted" && x.CheckAt.After(t.LastCheck) {
+			continue
+		}
+		out = append(out, x)
+	}
+	return out
 }
 
 // tripState sums up what a trip's page shows: its answers and its last check. It changes when a
@@ -674,8 +741,19 @@ func (s *Server) tripStateGet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "trip failed", http.StatusInternalServerError)
 		return
 	}
+	cfg := s.Live.Get()
+	out := struct {
+		State string `json:"state"`
+		tripProgress
+		Chart template.HTML `json:"chart,omitempty"` // the chart with the running forecast drawn in so far
+	}{State: tripState(t, xs), tripProgress: tripProgressOf(cfg, t, xs, s.now().In(cfg.Location))}
+	if out.Phase == "running" {
+		if a := analyse(xs); a.Latest != nil {
+			out.Chart = tripChart(t, a)
+		}
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]string{"state": tripState(t, xs)})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func relDay(d, now time.Time) string {
@@ -891,10 +969,39 @@ func (a answers) Accuracy() *accuracy {
 // tripChart draws the latest forecast as bars by start, on a time axis across the window: the best
 // start, an earlier option and the slow run stand out; thin lines show how far the checks ranged;
 // dots are the live answers on the day.
-func tripChart(w slots.Window, a answers) template.HTML {
+func tripChart(t store.Trip, a answers) template.HTML {
 	f := a.Latest
-	const W, H = 640, 250 // narrower than SizeWide: on a phone the points and labels must stay readable
-	lo, hi := math.Inf(1), math.Inf(-1)
+	// x: every 5 minutes across the window, so starts of any interval and the refined ones sit at
+	// their true time; the line bridges the gaps between the starts asked for
+	const grid = 5
+	var xs []string
+	for c := t.Window.From; c <= t.Window.To; c += grid {
+		xs = append(xs, c.String())
+	}
+	fc := Series{Name: "Forecast", Class: "c1", Values: map[string]float64{}, Area: true}
+	for s, v := range f.Min {
+		fc.Values[s.String()] = v
+	}
+	ex := chartExtras{Gap: int(t.Every()/time.Minute)/grid + 1, Marks: map[string]string{}, At: map[string]chartAt{}, BaseTips: map[string]string{}}
+	if from, to, ok := f.Avoid(); ok {
+		ex.Band = &chartBand{From: from.String(), To: to.String(), Label: "slow"}
+	}
+	best := f.Best()
+	early, hasEarly := f.Earlier()
+	for _, s := range f.Starts() {
+		cls := ""
+		switch {
+		case s == best:
+			cls = "tl-best"
+		case hasEarly && s == early:
+			cls = "tl-alt"
+		case f.slow(s):
+			cls = "tl-slow"
+		}
+		if cls != "" {
+			ex.Marks[s.String()], ex.BaseTips[s.String()] = cls, cls
+		}
+	}
 	span := func(s slots.Clock) (float64, float64) {
 		l, h := math.Inf(1), math.Inf(-1)
 		for _, c := range a.Checks {
@@ -905,95 +1012,31 @@ func tripChart(w slots.Window, a answers) template.HTML {
 		return l, h
 	}
 	for _, s := range f.Starts() {
-		l, h := span(s)
-		lo, hi = math.Min(lo, l), math.Max(hi, h)
-	}
-	for _, v := range a.Live {
-		lo, hi = math.Min(lo, v), math.Max(hi, v)
-	}
-	ymin, ymax, ystep := niceRange(lo, hi)
-	if ymin > 0 && ymin > lo-ystep/2 {
-		ymin = math.Max(0, ymin-ystep)
-	}
-	pw, ph := float64(W-padL-padR), float64(H-padT-padB)
-	unit := 10.0 // minutes one slot of the x axis stands for
-	slotsN := float64(int(w.To-w.From))/unit + 1
-	slotW := pw / slotsN
-	x := func(c slots.Clock) float64 { return padL + slotW*(float64(int(c-w.From))/unit+0.5) }
-	y := func(v float64) float64 { return padT + ph*(1-(v-ymin)/(ymax-ymin)) }
-	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="chart tchart" viewBox="0 0 %d %d" role="img" aria-label="Drive time by start">`, W, H)
-	if from, to, ok := f.Avoid(); ok {
-		x0, x1 := x(from)-slotW/2, x(to)+slotW/2
-		fmt.Fprintf(&b, `<rect class="tl-band" x="%.1f" y="%d" width="%.1f" height="%.1f" rx="4"/>`, x0, padT, x1-x0, ph)
-		fmt.Fprintf(&b, `<text class="tick tl-band__label" x="%.1f" y="%d" text-anchor="middle">slow</text>`, (x0+x1)/2, padT+13)
-	}
-	for v := ymin; v <= ymax+1e-9; v += ystep {
-		fmt.Fprintf(&b, `<line class="grid" x1="%d" x2="%d" y1="%.1f" y2="%.1f"/>`, padL, W-padR, y(v), y(v))
-		fmt.Fprintf(&b, `<text class="tick" x="%d" y="%.1f" text-anchor="end" dy="0.32em">%s</text>`, padL-6, y(v), fmtMin(v))
-	}
-	n := 0
-	for c := (w.From + 59) / 60 * 60; c <= w.To; c += 60 {
-		cls := "tick"
-		if n%2 == 1 {
-			cls += " tick--alt"
-		}
-		n++
-		fmt.Fprintf(&b, `<text class="%s" x="%.1f" y="%d" text-anchor="middle">%s</text>`, cls, x(c), H-padB+18, c)
-	}
-	best := f.Best()
-	early, hasEarly := f.Earlier()
-	// the forecast as a line through its starts, with a light area under it
-	var d strings.Builder
-	starts := f.Starts()
-	for i, s := range starts {
-		cmd := "L"
-		if i == 0 {
-			cmd = "M"
-		}
-		fmt.Fprintf(&d, "%s%.1f %.1f ", cmd, x(s), y(f.Min[s]))
-	}
-	if len(starts) > 0 {
-		first, last := starts[0], starts[len(starts)-1]
-		fmt.Fprintf(&b, `<path class="tl-area" d="%sL%.1f %.1f L%.1f %.1f Z"/>`, d.String(), x(last), y(ymin), x(first), y(ymin))
-		fmt.Fprintf(&b, `<path class="line tl-line" d="%s"/>`, strings.TrimSpace(d.String()))
-	}
-	for _, s := range starts {
-		v := f.Min[s]
-		cls, r := "tl-pt", 3.0
-		switch {
-		case s == best:
-			cls, r = cls+" tl-best", 6
-		case hasEarly && s == early:
-			cls, r = cls+" tl-alt", 5
-		case f.slow(s):
-			cls += " tl-slow"
-		}
-		swatch := strings.TrimSpace(strings.TrimPrefix(cls, "tl-pt"))
-		if swatch == "" {
-			swatch = "tl-pt"
-		}
-		rows := [][3]string{{swatch, "Forecast", fmtMin(v)}}
-		var extra strings.Builder
 		if l, h := span(s); h-l >= 1 {
-			fmt.Fprintf(&extra, `<line class="tl-range" x1="%.1f" x2="%.1f" y1="%.1f" y2="%.1f"/>`, x(s), x(s), y(h), y(l))
-			rows = append(rows, [3]string{"tl-range", "Checks ranged", fmtMin(l) + "–" + fmtMin(h)})
+			ex.Values = append(ex.Values, l, h)
+			ex.At[s.String()] = chartAt{Rows: [][3]string{{"tl-range", "Checks ranged", fmtMin(l) + "–" + fmtMin(h)}},
+				Draw: func(x float64, y func(float64) float64) string {
+					return fmt.Sprintf(`<line class="tl-range" x1="%.1f" x2="%.1f" y1="%.1f" y2="%.1f"/>`, x, x, y(h), y(l))
+				}}
 		}
-		if lv, ok := a.Live[s]; ok {
-			fmt.Fprintf(&extra, `<circle class="tl-live" cx="%.1f" cy="%.1f" r="4.5"/>`, x(s), y(lv))
-			rows = append(rows, [3]string{"tl-live", "Live", fmtMin(lv)})
-		}
-		head := "Leave " + s.String()
-		fmt.Fprintf(&b, `<g class="col" data-x="%s" data-rows="%s"><rect class="hit" x="%.1f" y="%d" width="%.1f" height="%.1f"/>%s<circle class="%s" cx="%.1f" cy="%.1f" r="%.1f"/><title>%s: %s</title></g>`,
-			html.EscapeString(head), html.EscapeString(tipRows(rows)), x(s)-slotW/2, padT, slotW, ph,
-			extra.String(), cls, x(s), y(v), r, html.EscapeString(head), fmtMin(v))
 	}
-	// live answers at starts the forecast did not ask for
 	for s, lv := range a.Live {
-		if _, ok := f.Min[s]; !ok && w.Contains(s) {
-			fmt.Fprintf(&b, `<circle class="tl-live" cx="%.1f" cy="%.1f" r="4.5"><title>Live %s: %s</title></circle>`, x(s), y(lv), s, fmtMin(lv))
+		if !t.Window.Contains(s) {
+			continue
 		}
+		ex.Values = append(ex.Values, lv)
+		at := ex.At[s.String()]
+		prev := at.Draw
+		at.Rows = append(at.Rows, [3]string{"tl-live", "Live", fmtMin(lv)})
+		at.Lone = true
+		at.Draw = func(x float64, y func(float64) float64) string {
+			out := ""
+			if prev != nil {
+				out = prev(x, y)
+			}
+			return out + fmt.Sprintf(`<circle class="tl-live" cx="%.1f" cy="%.1f" r="4.5"/>`, x, y(lv))
+		}
+		ex.At[s.String()] = at
 	}
-	b.WriteString(`</svg>`)
-	return template.HTML(b.String())
+	return lineChart(SizeWide, t.Name+": drive time by start", xs, []Series{fc}, ex)
 }

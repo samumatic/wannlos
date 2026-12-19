@@ -22,6 +22,17 @@
   {{with .Note}}<div class="alert alert--warning" role="status">{{icon "alert-triangle"}}<span>{{.}}</span></div>{{end}}
   {{with .Changed}}<div class="alert alert--info" role="status">{{icon "info-circle"}}<span><b>Changed</b>{{.}}</span></div>{{end}}
 
+  <section class="card tp-prog" id="tp-prog" aria-live="polite"{{if not .Progress.Phase}} hidden{{end}}>
+    <div class="tp-prog__head">
+      <span class="stat__icon spin">{{icon "loader"}}</span>
+      <div class="tp-prog__text"><b id="tp-prog-title">{{if eq .Progress.Phase "running"}}Checking start times · {{.Progress.Done}} of {{.Progress.Total}}{{else}}Starting the forecast…{{end}}</b>
+        <span class="help" id="tp-prog-sub">{{if eq .Progress.Phase "running"}}Asking {{.Progress.Provider}}, one start after the other. The line draws in as answers arrive.{{else}}About {{.Progress.Total}} start times to ask for. This takes a few seconds per ten.{{end}}</span></div>
+      <span class="tp-prog__time" id="tp-prog-time"></span>
+    </div>
+    <div class="tp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Progress.Pct}}"><i id="tp-prog-bar" style="width: {{.Progress.Pct}}%"></i></div>
+    <div id="tp-live-chart"></div>
+  </section>
+
   {{if .F}}
   <section class="card next" aria-label="Best time to leave">
     <div class="next__main">
@@ -37,7 +48,7 @@
     <ul class="legend">{{range .Legend}}<li class="{{.Class}}"><i></i>{{.Name}}</li>{{end}}</ul>
   </section>
   {{else if .Waiting}}
-  <section class="card"><div class="next--empty"><span class="stat__icon">{{icon "loader"}}</span><p><b>First forecast on its way.</b> {{if .Note}}It runs as soon as requests are free again.{{else}}It runs within a minute, and this page shows it as soon as it is in.{{end}}</p></div></section>
+  {{if not .Progress.Phase}}<section class="card"><div class="next--empty"><span class="stat__icon">{{icon "clock"}}</span><p><b>First forecast waiting.</b> {{if .Note}}It runs as soon as requests are free again.{{else}}It starts in a moment, and this page shows it as soon as it is in.{{end}}</p></div></section>{{end}}
   {{else}}
   <section class="card"><div class="next--empty"><span class="stat__icon">{{icon "info-circle"}}</span><p><b>No forecast for this trip.</b> No check answered before the day was over.</p></div></section>
   {{end}}
@@ -48,19 +59,45 @@
   </section>
 {{template "bottom" .}}
 {{if .Poll}}<script>
-// Reload when a check has run (the first forecast, a later one, a live drive time), so the page
-// never needs a manual reload. Only asks while the page is in view.
+// Keeps the page current without a reload: while a forecast starts or runs it asks every 2 s and
+// shows the progress and the line drawing in; once it is done, or another check has run, it
+// reloads once. Only asks while the page is in view.
 (function () {
-  var state = {{.State}}, every = {{.Poll}} * 1000, url = 'trips/{{.T.ID}}/state', busy = false;
-  function check() {
-    if (busy || document.visibilityState !== 'visible') return;
-    busy = true;
-    fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { if (d && d.state && d.state !== state) location.reload(); })
-      .catch(function () {}).then(function () { busy = false; });
+  var state = {{.State}}, base = {{.Poll}} * 1000, url = 'trips/{{.T.ID}}/state';
+  var active = {{if .Progress.Phase}}true{{else}}false{{end}}, since = Date.now(), timer = null;
+  var card = document.getElementById('tp-prog'), title = document.getElementById('tp-prog-title'),
+    sub = document.getElementById('tp-prog-sub'), bar = document.getElementById('tp-prog-bar'),
+    time = document.getElementById('tp-prog-time'), chart = document.getElementById('tp-live-chart');
+  function show(d) {
+    card.hidden = false;
+    if (d.phase === 'running') {
+      title.textContent = 'Checking start times · ' + d.done + ' of ' + d.total;
+      sub.textContent = 'Asking ' + (d.provider || 'the provider') + ', one start after the other. The line draws in as answers arrive.';
+    } else {
+      title.textContent = 'Starting the forecast…';
+      sub.textContent = 'About ' + d.total + ' start times to ask for. This takes a few seconds per ten.';
+    }
+    bar.style.width = d.pct + '%'; bar.parentNode.setAttribute('aria-valuenow', d.pct);
+    if (d.chart) chart.innerHTML = d.chart;
   }
-  setInterval(check, every);
-  document.addEventListener('visibilitychange', check);
+  function tick() { if (active) time.textContent = Math.round((Date.now() - since) / 1000) + ' s'; }
+  function next() { clearTimeout(timer); timer = setTimeout(check, active ? 2000 : base); }
+  function check() {
+    if (document.visibilityState !== 'visible') { next(); return; }
+    fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d) return;
+        if (d.phase) { if (!active) since = Date.now(); active = true; show(d); return; }
+        if (active || d.state !== state) {
+          if (active) { title.textContent = 'Done'; bar.style.width = '100%'; }
+          location.reload();
+        }
+      })
+      .catch(function () {}).then(next);
+  }
+  setInterval(tick, 1000); tick();
+  next();
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
 })();
 </script>{{end}}
 </body>
