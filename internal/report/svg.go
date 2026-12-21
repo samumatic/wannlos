@@ -126,12 +126,12 @@ func LineChart(sz Size, label string, xs []string, series []Series) template.HTM
 }
 
 // chartExtras are what a chart draws on top of its lines (the trip chart: best start, slow band,
-// live dots). The zero value draws a plain LineChart.
+// how far the checks ranged). The zero value draws a plain LineChart.
 type chartExtras struct {
 	Gap      int                // positions a line may bridge; 0 = maxGap
-	Values   []float64          // more values the y axis must reach (live drive times)
+	Values   []float64          // more values the y axis must reach (how far the checks ranged)
 	Band     *chartBand         // a shaded run of x positions
-	Marks    map[string]string  // x -> class of a larger dot on the first series (tl-best, tl-alt, tl-slow)
+	Marks    map[string]string  // x -> class of a larger dot on the first series (tl-best, tl-alt)
 	At       map[string]chartAt // x -> more to draw and list in the tooltip there
 	BaseTips map[string]string  // x -> colour class of the first series' tooltip row, when not its own
 }
@@ -144,7 +144,6 @@ type chartBand struct {
 type chartAt struct {
 	Rows [][3]string                                     // tooltip rows: class, name, value
 	Draw func(x float64, y func(float64) float64) string // SVG at that x
-	Lone bool                                            // drawn even where no series has a value
 }
 
 func lineChart(sz Size, label string, xs []string, series []Series, ex chartExtras) template.HTML {
@@ -259,16 +258,12 @@ func lineChart(sz Size, label string, xs []string, series []Series, ex chartExtr
 	// One hover column per departure time, as wide as the gap between times, so the pointer snaps to
 	// the nearest time anywhere in the plot. It lists every series' value there; the script in
 	// layout.tmpl turns that into one tooltip and keyboard steps. <title> is the no-script fallback.
-	// marks: larger dots on the first series (best start, earlier option, slow starts)
+	// marks: larger dots on the first series (best start, earlier option)
 	if len(series) > 0 {
 		for i, lbl := range xs {
 			if cls, ok := ex.Marks[lbl]; ok {
 				if v, ok := series[0].Values[lbl]; ok {
-					r := 3.5
-					if cls == "tl-best" || cls == "tl-alt" {
-						r = 5.5
-					}
-					fmt.Fprintf(&b, `<circle class="mark %s" cx="%.1f" cy="%.1f" r="%.1f"/>`, cls, x(i), y(v), r)
+					fmt.Fprintf(&b, `<circle class="mark %s" cx="%.1f" cy="%.1f" r="5.5"/>`, cls, x(i), y(v))
 				}
 			}
 		}
@@ -298,7 +293,7 @@ func lineChart(sz Size, label string, xs []string, series []Series, ex chartExtr
 				b.WriteString(at.Draw(x(i), y))
 			}
 		}
-		if len(rows) == 0 || (len(rows) == len(at.Rows) && !at.Lone) {
+		if len(rows) == len(at.Rows) { // nothing of a series here: no hover column
 			continue
 		}
 		head := "Leave " + lbl

@@ -618,19 +618,17 @@ func (s *Server) tripGet(w http.ResponseWriter, r *http.Request) {
 		v.Facts = append(v.Facts, tripFact{"Requests so far", template.HTML(fmt.Sprintf("%d of about %d", v.CallsUsed, v.CallsPlan))})
 		v.Changed = a.Changed()
 		v.Chart = tripChart(t, a)
-		v.Legend = []legendItem{{"Best start", "tl-best"}}
+		v.Legend = []legendItem{{"Forecast", "c1"}}
+		if len(a.Live) > 0 || t.Day == now.Format("2006-01-02") {
+			v.Legend = append(v.Legend, legendItem{"Live, on the day", "c2"})
+		}
+		v.Legend = append(v.Legend, legendItem{"Best start", "tl-best"})
 		if _, ok := f.Earlier(); ok {
 			v.Legend = append(v.Legend, legendItem{"Earlier option", "tl-alt"})
-		}
-		if _, _, ok := f.Avoid(); ok {
-			v.Legend = append(v.Legend, legendItem{"Slow", "tl-slow"})
 		}
 		v.Moved = a.Moved()
 		if v.Moved {
 			v.Legend = append(v.Legend, legendItem{"Range over the checks", "tl-range"})
-		}
-		if len(a.Live) > 0 || t.Day == now.Format("2006-01-02") {
-			v.Legend = append(v.Legend, legendItem{"Live, on the day", "tl-live"})
 		}
 	} else {
 		v.Waiting = !v.Past
@@ -857,11 +855,6 @@ func (f *forecast) Avoid() (slots.Clock, slots.Clock, bool) {
 	return ss[from], ss[to], true
 }
 
-func (f *forecast) slow(s slots.Clock) bool {
-	from, to, ok := f.Avoid()
-	return ok && s >= from && s <= to
-}
-
 // accuracy compares the live drive time at the best start with what the last forecast said.
 type accuracy struct {
 	Slot           slots.Clock
@@ -968,7 +961,7 @@ func (a answers) Accuracy() *accuracy {
 
 // tripChart draws the latest forecast as bars by start, on a time axis across the window: the best
 // start, an earlier option and the slow run stand out; thin lines show how far the checks ranged;
-// dots are the live answers on the day.
+// a second line, in the report's second colour, is the live answers on the day.
 func tripChart(t store.Trip, a answers) template.HTML {
 	f := a.Latest
 	// x: every 5 minutes across the window, so starts of any interval and the refined ones sit at
@@ -978,7 +971,7 @@ func tripChart(t store.Trip, a answers) template.HTML {
 	for c := t.Window.From; c <= t.Window.To; c += grid {
 		xs = append(xs, c.String())
 	}
-	fc := Series{Name: "Forecast", Class: "c1", Values: map[string]float64{}, Area: true}
+	fc := Series{Name: "Forecast", Class: "c1", Values: map[string]float64{}}
 	for s, v := range f.Min {
 		fc.Values[s.String()] = v
 	}
@@ -995,8 +988,6 @@ func tripChart(t store.Trip, a answers) template.HTML {
 			cls = "tl-best"
 		case hasEarly && s == early:
 			cls = "tl-alt"
-		case f.slow(s):
-			cls = "tl-slow"
 		}
 		if cls != "" {
 			ex.Marks[s.String()], ex.BaseTips[s.String()] = cls, cls
@@ -1020,23 +1011,15 @@ func tripChart(t store.Trip, a answers) template.HTML {
 				}}
 		}
 	}
-	for s, lv := range a.Live {
-		if !t.Window.Contains(s) {
-			continue
-		}
-		ex.Values = append(ex.Values, lv)
-		at := ex.At[s.String()]
-		prev := at.Draw
-		at.Rows = append(at.Rows, [3]string{"tl-live", "Live", fmtMin(lv)})
-		at.Lone = true
-		at.Draw = func(x float64, y func(float64) float64) string {
-			out := ""
-			if prev != nil {
-				out = prev(x, y)
+	series := []Series{fc}
+	if len(a.Live) > 0 {
+		live := Series{Name: "Live", Class: "c2", Values: map[string]float64{}}
+		for s, lv := range a.Live {
+			if t.Window.Contains(s) {
+				live.Values[s.String()] = lv
 			}
-			return out + fmt.Sprintf(`<circle class="tl-live" cx="%.1f" cy="%.1f" r="4.5"/>`, x, y(lv))
 		}
-		ex.At[s.String()] = at
+		series = append(series, live)
 	}
-	return lineChart(SizeWide, t.Name+": drive time by start", xs, []Series{fc}, ex)
+	return lineChart(SizeWide, t.Name+": drive time by start", xs, series, ex)
 }
