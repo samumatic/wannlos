@@ -258,7 +258,7 @@ func (s *Server) profilePost(w http.ResponseWriter, r *http.Request) {
 			fail("password", err.Error())
 			return
 		}
-		done("Password changed.", "password")
+		done("Password changed. Other devices are signed out.", "password")
 	case "delete":
 		if f("confirm") != u.Username {
 			fail("delete", "Type your user name to confirm.")
@@ -295,12 +295,20 @@ func checkPassword(pw, pw2 string) string {
 	return ""
 }
 
+// setPassword replaces a password and signs the account out everywhere else. A person changing
+// their own stays signed in here.
 func (s *Server) setPassword(r *http.Request, id int64, pw string) error {
 	hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
 	if err != nil {
 		return errors.New("that password can't be used (at most 72 bytes)")
 	}
-	return s.Store.SetPassword(r.Context(), id, string(hash))
+	if err := s.Store.SetPassword(r.Context(), id, string(hash)); err != nil {
+		return err
+	}
+	if id == uid(r) {
+		return s.signIn(r, id)
+	}
+	return nil
 }
 
 // --- admin: accounts ---

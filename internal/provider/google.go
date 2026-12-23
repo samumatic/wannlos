@@ -108,7 +108,6 @@ func parseGoogle(raw []byte) (*Result, error) {
 		StaticDurationS: sd,
 		DistanceM:       rt.DistanceMeters,
 		Polyline:        rt.Polyline.EncodedPolyline,
-		Raw:             raw,
 	}, nil
 }
 

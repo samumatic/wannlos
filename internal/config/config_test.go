@@ -8,7 +8,7 @@ import (
 
 func TestLayers(t *testing.T) {
 	t.Setenv("COMMUTE_STEP", "20m") // env is not a settings source
-	c, err := LoadWith(map[string]string{"COMMUTE_STEP": "15m", "COMMUTE_DB": "/evil.db"})
+	c, err := LoadWith(map[string]string{"COMMUTE_STEP": "15m", "WANNLOS_DB": "/evil.db"})
 	if err != nil {
 		t.Fatal(err)
 	}

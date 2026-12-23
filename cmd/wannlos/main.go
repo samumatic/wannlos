@@ -5,6 +5,7 @@
 //	wannlos predict    fetch today's predicted curve now
 //	wannlos roadworks  run the roadworks sweep now
 //	wannlos demo       fill an empty database with made-up data to try the app
+//	wannlos version    print the version
 package main
 
 import (
@@ -26,6 +27,9 @@ import (
 	"github.com/samumatic/wannlos/internal/store"
 )
 
+// version is set by the image build (see Dockerfile).
+var version = "dev"
+
 func main() {
 	if err := run(); err != nil {
 		slog.Error("fatal", "err", err)
@@ -37,6 +41,10 @@ func run() error {
 	cmd := "serve"
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
+	}
+	if cmd == "version" {
+		fmt.Println(version)
+		return nil
 	}
 	base, err := config.Load()
 	if err != nil {
@@ -107,7 +115,7 @@ func run() error {
 		}
 		fmt.Printf("Demo data written to %s. Sign in as %q with password %q.\n", cfg.DBPath, demo.User, demo.Password)
 	default:
-		return fmt.Errorf("unknown command %q (serve|sample|predict|roadworks|demo)", cmd)
+		return fmt.Errorf("unknown command %q (serve|sample|predict|roadworks|demo|version)", cmd)
 	}
 	return nil
 }
@@ -122,7 +130,7 @@ func serve(ctx context.Context, live *config.Live, st *store.Store, col *collect
 	go col.Loop(ctx)
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&report.Server{Live: live, Store: st, NudgeTrips: col.NudgeTrips}).Handler(),
+		Handler:           (&report.Server{Live: live, Store: st, NudgeTrips: col.NudgeTrips, Version: version}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
@@ -131,7 +139,7 @@ func serve(ctx context.Context, live *config.Live, st *store.Store, col *collect
 		defer cancel()
 		srv.Shutdown(sctx)
 	}()
-	slog.Info("report server listening", "addr", cfg.Listen)
+	slog.Info("report server listening", "addr", cfg.Listen, "version", version)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

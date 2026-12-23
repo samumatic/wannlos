@@ -32,7 +32,7 @@ func TestGoogleRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.DurationS != 4321 || res.StaticDurationS != 3900 || res.DistanceM != 101500 || res.Polyline == "" || len(res.Raw) == 0 {
+	if res.DurationS != 4321 || res.StaticDurationS != 3900 || res.DistanceM != 101500 || res.Polyline == "" {
 		t.Fatalf("got %+v", res)
 	}
 	if got["departureTime"] != "2026-12-02T07:00:00Z" || got["routingPreference"] != "TRAFFIC_AWARE" {

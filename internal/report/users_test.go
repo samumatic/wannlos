@@ -88,6 +88,10 @@ func TestUsersAndRoles(t *testing.T) {
 	if code, _ := do(t, client(t), srv, "POST", "/login", url.Values{"username": {"kim"}, "password": {"kims-pass-1"}}); code != http.StatusUnauthorized {
 		t.Fatalf("old password: %d", code)
 	}
+	// kim was signed out by it, and signs in with the new one
+	if code, _ := do(t, kim, srv, "POST", "/login", url.Values{"username": {"kim"}, "password": {"new-pass-22"}}); code != http.StatusSeeOther {
+		t.Fatalf("new password: %d", code)
+	}
 	// the last admin can't be demoted; promoting kim makes it possible, and applies at once
 	if code, _ := do(t, admin, srv, "POST", "/users", url.Values{"action": {"role"}, "id": {"1"}}); code != http.StatusUnprocessableEntity {
 		t.Fatalf("demote last admin: %d", code)

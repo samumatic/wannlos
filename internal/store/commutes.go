@@ -381,7 +381,7 @@ func (s *Store) DriveStats(ctx context.Context, id int64) (n int, first string, 
 }
 
 // schemaVersion is bumped with each migration in migrate.
-const schemaVersion = 9
+const schemaVersion = 10
 
 // legacyRoute holds the settings keys of the single home <-> work route used before commutes,
 // with the defaults they had, so a database that never saved them migrates like the app behaved.
@@ -449,6 +449,11 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	if v < 10 {
+		if err := migrateV10(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err
 	}
@@ -503,6 +508,16 @@ func migrateV9(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `ALTER TABLE trips ADD COLUMN every_min INTEGER NOT NULL DEFAULT 30`)
+	return err
+}
+
+// v10: a password change ends the account's sessions (a fresh database has the column).
+func migrateV10(ctx context.Context, tx *sql.Tx) error {
+	cols, err := columns(ctx, tx, "users")
+	if err != nil || cols["session_epoch"] {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `ALTER TABLE users ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0`)
 	return err
 }
 

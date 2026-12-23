@@ -34,7 +34,7 @@ func (f *fake) Route(_ context.Context, r provider.Request) (*provider.Result, e
 	if f.fail {
 		return nil, errors.New("boom")
 	}
-	return &provider.Result{DurationS: 3600, DistanceM: 100000, Polyline: "_p~iF~ps|U_ulLnnqC", Raw: []byte(`{}`)}, nil
+	return &provider.Result{DurationS: 3600, DistanceM: 100000, Polyline: "_p~iF~ps|U_ulLnnqC"}, nil
 }
 
 func commute(t *testing.T, id int64, name, from, to, days, win string) store.Commute {

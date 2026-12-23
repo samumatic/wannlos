@@ -1,4 +1,4 @@
-// Package store keeps every API response in SQLite for long-term analysis.
+// Package store keeps the drive times and routes in SQLite for long-term analysis.
 package store
 
 import (
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS samples (
 	static_duration_s INTEGER,
 	distance_m        INTEGER,
 	polyline          TEXT,
-	raw               TEXT,             -- provider response body, verbatim
+	raw               TEXT,             -- provider response body; only samples from before 1.0 have it
 	error             TEXT,
 	commute_id        INTEGER,          -- commutes.id the sample was taken for
 	origin            TEXT,             -- route the sample was taken for, so an address change
@@ -162,7 +162,8 @@ CREATE TABLE IF NOT EXISTS users (
 	sso           TEXT UNIQUE,                  -- single sign-on identity linked to the account
 	time_format   TEXT NOT NULL DEFAULT 'auto', -- auto | 24 | 12
 	units         TEXT NOT NULL DEFAULT 'metric', -- metric | imperial
-	last_seen     TEXT                          -- UTC RFC3339 of the last signed-in visit; NULL = never
+	last_seen     TEXT,                         -- UTC RFC3339 of the last signed-in visit; NULL = never
+	session_epoch INTEGER NOT NULL DEFAULT 0    -- goes up with each password change; older sessions are signed out
 );
 
 -- web sessions, managed by alexedwards/scs (sqlite3store layout)
@@ -212,6 +213,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite: one writer; keeps things simple and safe
+	if err := beforeUpgrade(context.Background(), db, path); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("schema: %w", err)
@@ -249,7 +254,6 @@ type Sample struct {
 	StaticDurationS        int
 	DistanceM              int
 	Polyline               string
-	Raw                    []byte
 	Error                  string
 	Traffic                []Slowdown
 	TrafficKnown           bool
@@ -296,12 +300,12 @@ func (s *Store) InsertSample(ctx context.Context, x Sample) error {
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO samples
 		(fetched_at, departure_at, local_date, weekday, slot, kind, direction, provider,
-		 duration_s, static_duration_s, distance_m, polyline, raw, error, commute_id, origin, destination, traffic_known)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 duration_s, static_duration_s, distance_m, polyline, error, commute_id, origin, destination, traffic_known)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		x.FetchedAt.UTC().Format(time.RFC3339), x.DepartureAt.UTC().Format(time.RFC3339),
 		x.LocalDate, int(x.Weekday), x.Slot, x.Kind, "", x.Provider,
 		nullInt(x.DurationS), nullInt(x.StaticDurationS), nullInt(x.DistanceM),
-		x.Polyline, string(x.Raw), x.Error, nullInt64(x.CommuteID), x.Origin, x.Destination, known)
+		x.Polyline, x.Error, nullInt64(x.CommuteID), x.Origin, x.Destination, known)
 	if err != nil {
 		return err
 	}
