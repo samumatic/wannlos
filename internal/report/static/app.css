@@ -286,7 +286,7 @@ select { appearance: none; padding-right: 32px; cursor: pointer;
 input:focus, select:focus { outline: none; border-color: var(--color-border-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-border-focus) 20%, transparent); }
 .field--error input { border-color: var(--color-danger-500); }
 input[type=number] { max-width: 9em; }
-input[type=time] { max-width: 9em; }
+input[type=time], input[data-clock] { max-width: 9em; }
 input[type=date] { max-width: 12em; }
 .inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); color: var(--color-fg-muted); }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-20) var(--space-24); }
