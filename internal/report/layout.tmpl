@@ -195,6 +195,28 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
 })();
 </script>
 <script>
+// Browsers draw time fields in their own language's clock (5:30 PM in English), whatever the account
+// says. With the 24-hour clock chosen, they become text fields that take 17:30, 1730 or 17.
+(function () {
+  if ({{.Clock}} !== '24') return;
+  document.querySelectorAll('input[type=time]').forEach(function (el) {
+    var last = el.value;
+    el.type = 'text';
+    el.setAttribute('data-clock', '');
+    el.maxLength = 5; el.inputMode = 'numeric'; el.placeholder = 'HH:MM'; el.autocomplete = 'off';
+    el.pattern = '([01][0-9]|2[0-3]):[0-5][0-9]'; el.title = '24-hour time, like 17:30';
+    el.addEventListener('focus', function () { last = el.value; });
+    el.addEventListener('change', function () {
+      var t = el.value.trim(), m = /^(\d{1,2})(?:[:. ]?(\d{2}))?$/.exec(t), v = last;
+      if (!t) v = '';
+      else if (m && +m[1] < 24 && +(m[2] || 0) < 60) v = ('0' + m[1]).slice(-2) + ':' + (m[2] || '00');
+      last = v;
+      if (v !== el.value) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
+  });
+})();
+</script>
+<script>
 // Report sections: the tabs under the page header follow the section in view, so a click always shows where you are.
 (function () {
   var links = [].slice.call(document.querySelectorAll('.sectabs [data-spy]'));
