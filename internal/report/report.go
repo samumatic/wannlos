@@ -162,9 +162,12 @@ type Server struct {
 	Now        func() time.Time                         // the clock for "next trip"; nil = time.Now
 	NudgeTrips func()                                   // starts due trip forecasts now; nil = they wait for the next minute
 
-	sm    *scs.SessionManager
-	oidc  oidcCache
-	picks pickCache
+	Version string // of the app, shown on the Settings overview
+
+	sm      *scs.SessionManager
+	oidc    oidcCache
+	picks   pickCache
+	guesses guessLimit
 }
 
 func (s *Server) now() time.Time {
@@ -224,7 +227,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /profile/tokens", s.member(http.HandlerFunc(s.tokenCreate)))
 	mux.Handle("POST /profile/token-delete", s.member(http.HandlerFunc(s.tokenDelete)))
 	// Reject cross-origin writes (login CSRF, settings changes from other sites).
-	return http.NewCrossOriginProtection().Handler(s.sm.LoadAndSave(s.identify(mux)))
+	return protect(http.NewCrossOriginProtection().Handler(s.sessions(s.identify(mux))))
 }
 
 // commuteView is the report body of one commute.

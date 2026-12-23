@@ -14,6 +14,8 @@
 
 **What it does.** Every few minutes inside your departure windows, it asks a traffic service (TomTom or Google) how long your drive takes, and keeps the history. The report shows the best departure per weekday, drive time by departure time, monthly and seasonal trends, and the Autobahn roadworks on your route: when they start and end, how much they slow you down (from TomTom), on a map.
 
+**Where it works.** Drive times work wherever TomTom or Google has traffic data. Roadworks and public holidays cover Germany only.
+
 ## Set up
 
 1. Start it with Docker:
@@ -34,7 +36,9 @@
 2. Open `http://localhost:8080` and create your account. The first account is the admin.
 3. Follow the short setup. It explains how to get a free API key, checks the key, then asks for your addresses.
 
-Everything you enter stays in the SQLite file on the `/data` volume.
+Everything you enter stays in the SQLite file on the `/data` volume. To back it up, stop the container and copy the volume. Before an update changes the database, Wannlos puts a copy next to it (`wannlos-before-upgrade-….db`).
+
+`latest` is the newest release. `edge` is the current state of `main`.
 
 **Trips** are for a drive you make once, like a Sunday trip home or a holiday. Pick any start and destination (your favourite places, like Home or Work, and your commutes' places come first), a day from today up to 60 days ahead, a window to leave in and how often to check (every 5 to 60 minutes). It is forecast when you plan it, again the day before and on the day, then checked live at that interval. The trip page updates by itself, and a trip can be edited. Each check uses only the requests your commutes leave free that day.
 

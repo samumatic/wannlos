@@ -61,6 +61,7 @@ type settingsView struct {
 	Step    int          // the saved sampling step, minutes, for the budget's note
 	Status  settingsStatus
 	Live    *config.Config // the settings in use, which the overview describes
+	Version string         // of the app
 }
 
 // view renders effective raw values (saved over env over default).
@@ -113,6 +114,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 		slog.Error("budget", "err", err)
 	}
 	v.Budgets = budgets(cfg, all)
+	v.Version = s.Version
 	v.Status = s.settingsOverview(r.Context(), cfg, all, v.Budgets, s.now())
 	v.Live = cfg
 	if o, err := s.Store.Owner(r.Context()); err == nil {

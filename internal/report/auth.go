@@ -41,11 +41,42 @@ func newSessions(st *store.Store) *scs.SessionManager {
 	// Sliding: each visit extends the session by 30 days; hard cap one year.
 	sm.IdleTimeout = 30 * 24 * time.Hour
 	sm.Lifetime = 365 * 24 * time.Hour
-	sm.Cookie.Name = "commute_session"
+	sm.Cookie.Name = "wannlos_session"
 	sm.Cookie.HttpOnly = true
 	sm.Cookie.SameSite = http.SameSiteLaxMode
 	sm.Cookie.Persist = true
 	return sm
+}
+
+// https reports whether the browser reached the app over HTTPS, directly or through a proxy.
+func https(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+}
+
+// sessions loads and saves the session. Over HTTPS its cookie is marked Secure, so the browser
+// never sends it in the clear; plain HTTP (a home network without a proxy) keeps working.
+func (s *Server) sessions(h http.Handler) http.Handler {
+	secure := *s.sm // the copy shares the store and the context key, only its cookie differs
+	secure.Cookie.Secure = true
+	plain, tls := s.sm.LoadAndSave(h), secure.LoadAndSave(h)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if https(r) {
+			tls.ServeHTTP(w, r)
+			return
+		}
+		plain.ServeHTTP(w, r)
+	})
+}
+
+// protect sends the headers every answer gets: no other site may show the app in a frame, and
+// browsers don't guess content types.
+func protect(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		h.ServeHTTP(w, r)
+	})
 }
 
 type userKey struct{}
@@ -74,6 +105,8 @@ func (s *Server) identify(h http.Handler) http.Handler {
 		if uid != 0 {
 			u, err := s.Store.User(ctx, uid)
 			switch {
+			case err == nil && s.sm.GetInt64(ctx, "epoch") != u.SessionEpoch: // the password changed since
+				s.sm.Remove(ctx, "uid")
 			case err == nil:
 				r = withUser(r, u)
 				// last seen for the Users page; written at most every few minutes
@@ -107,16 +140,22 @@ func (s *Server) legacyUser(r *http.Request, old string) int64 {
 		return 0
 	}
 	s.sm.Put(ctx, "uid", u.ID)
+	s.sm.Put(ctx, "epoch", u.SessionEpoch)
 	return u.ID
 }
 
 // signIn renews the session token (no fixation) and records the account.
 func (s *Server) signIn(r *http.Request, uid int64) error {
+	u, err := s.Store.User(r.Context(), uid)
+	if err != nil {
+		return err
+	}
 	if err := s.sm.RenewToken(r.Context()); err != nil {
 		return err
 	}
 	s.sm.Remove(r.Context(), "user")
 	s.sm.Put(r.Context(), "uid", uid)
+	s.sm.Put(r.Context(), "epoch", u.SessionEpoch)
 	return nil
 }
 
@@ -332,6 +371,13 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		s.renderAuth(w, http.StatusUnprocessableEntity, authView{Username: user, Error: "Enter your user name and password."})
 		return
 	}
+	keys := guessKeys(r, user)
+	if wait, ok := s.guesses.take(keys, s.now()); !ok {
+		slog.Warn("login refused, too many wrong passwords", "user", user)
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+		s.renderAuth(w, http.StatusTooManyRequests, authView{Username: user, Error: "Too many wrong passwords. Try again in " + plural(int(wait/time.Minute)+1, "minute") + "."})
+		return
+	}
 	u, hash, err := s.Store.UserByName(r.Context(), user)
 	if err != nil && !errors.Is(err, store.ErrNoUser) {
 		slog.Error("login", "err", err)
@@ -348,6 +394,7 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		s.renderAuth(w, http.StatusUnauthorized, authView{Username: user, Error: "Wrong user name or password."})
 		return
 	}
+	s.guesses.refund(keys)
 	if err := s.signIn(r, u.ID); err != nil {
 		slog.Error("login session", "err", err)
 		http.Error(w, "login failed", http.StatusInternalServerError)
@@ -399,7 +446,7 @@ func (s *Server) oidcProvider(ctx context.Context, issuer string) (*oidc.Provide
 // CallbackURL is the redirect URI to register at the identity provider.
 func CallbackURL(r *http.Request) string {
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if https(r) {
 		scheme = "https"
 	}
 	host := r.Host

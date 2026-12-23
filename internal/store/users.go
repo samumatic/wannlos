@@ -28,6 +28,8 @@ type User struct {
 	Units       string // metric | imperial
 	CreatedAt   time.Time
 	LastSeen    time.Time // last signed-in visit; zero = never
+	// SessionEpoch goes up with each password change; sessions from an earlier one are signed out.
+	SessionEpoch int64
 }
 
 func (u User) Admin() bool { return u.Role == RoleAdmin }
@@ -50,12 +52,12 @@ var (
 	ErrLastAdmin  = errors.New("the last admin can't be removed or demoted")
 )
 
-const userCols = `id, username, display_name, role, COALESCE(sso,''), password_hash != '', time_format, units, created_at, COALESCE(last_seen,'')`
+const userCols = `id, username, display_name, role, COALESCE(sso,''), password_hash != '', time_format, units, created_at, COALESCE(last_seen,''), session_epoch`
 
 func scanUser(sc interface{ Scan(...any) error }) (User, error) {
 	var u User
 	var created, seen string
-	err := sc.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.SSO, &u.HasPassword, &u.TimeFormat, &u.Units, &created, &seen)
+	err := sc.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.SSO, &u.HasPassword, &u.TimeFormat, &u.Units, &created, &seen, &u.SessionEpoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return u, ErrNoUser
 	}
@@ -167,9 +169,9 @@ func nullStr(s string) any {
 	return s
 }
 
-// SetPassword replaces an account's password hash.
+// SetPassword replaces an account's password hash and ends its sessions.
 func (s *Store) SetPassword(ctx context.Context, id int64, hash string) error {
-	return s.execOne(ctx, `UPDATE users SET password_hash=? WHERE id=?`, hash, id)
+	return s.execOne(ctx, `UPDATE users SET password_hash=?, session_epoch=session_epoch+1 WHERE id=?`, hash, id)
 }
 
 // SetUsername changes the name an account signs in with. Names are unique regardless of case; a

@@ -1,6 +1,6 @@
 // Package config builds runtime settings from values saved in the web UI (stored in SQLite)
-// over built-in defaults. The only environment variables are infrastructure: COMMUTE_DB
-// and COMMUTE_LISTEN. Nothing private (addresses, API keys) is ever baked into the image.
+// over built-in defaults. The only environment variables are infrastructure: WANNLOS_DB
+// and WANNLOS_LISTEN. Nothing private (addresses, API keys) is ever baked into the image.
 package config
 
 import (
@@ -118,8 +118,8 @@ func LoadWith(saved map[string]string) (*Config, error) {
 		OIDCName:         get("OIDC_NAME"),
 		PublicReport:     get("PUBLIC_REPORT") == "on",
 		SignUp:           get("SIGNUP") == "on",
-		DBPath:           envOr("COMMUTE_DB", "/data/wannlos.db"),
-		Listen:           envOr("COMMUTE_LISTEN", ":8080"),
+		DBPath:           envOr("WANNLOS_DB", "/data/wannlos.db"),
+		Listen:           envOr("WANNLOS_LISTEN", ":8080"),
 	}
 	var err error
 	if c.Location, err = time.LoadLocation(get("COMMUTE_TZ")); err != nil {

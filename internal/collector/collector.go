@@ -282,7 +282,7 @@ func (c *Collector) runOne(ctx context.Context, p provider.Provider, j Job, req 
 		c.Log.Error("route failed", "provider", p.Name(), "commute", j.Commute.Name, "slot", s.Slot, "err", err)
 	} else {
 		s.DurationS, s.StaticDurationS, s.DistanceM = res.DurationS, res.StaticDurationS, res.DistanceM
-		s.Polyline, s.Raw = res.Polyline, res.Raw
+		s.Polyline = res.Polyline
 		s.TrafficKnown = res.TrafficKnown
 		for _, sd := range res.Traffic {
 			s.Traffic = append(s.Traffic, store.Slowdown{Category: sd.Category, DelayS: sd.DelayS, SpeedKmh: sd.SpeedKmh, Polyline: sd.Polyline})

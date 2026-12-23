@@ -120,6 +120,7 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{
 		"now":          time.Now().In(cfg.Location).Format(time.RFC3339),
+		"version":      s.Version,
 		"time_zone":    cfg.Location.String(),
 		"step_minutes": int(cfg.Step / time.Minute),
 		"predict_at":   cfg.PredictAt.String(),

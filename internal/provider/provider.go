@@ -16,13 +16,12 @@ type Request struct {
 	Departure           time.Time
 }
 
-// Result is what we keep from a response. Raw is the provider's body, stored verbatim.
+// Result is what we keep from a response.
 type Result struct {
 	DurationS       int
 	StaticDurationS int // without traffic; 0 if unknown
 	DistanceM       int
 	Polyline        string // Google encoded polyline (precision 5)
-	Raw             []byte
 	// Traffic lists the slowdowns on the route; TrafficKnown is set when the provider reports them
 	// (TomTom), so an empty list means a clear road rather than no information.
 	Traffic      []Slowdown

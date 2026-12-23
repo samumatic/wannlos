@@ -150,7 +150,6 @@ func parseTomTom(raw []byte) (*Result, error) {
 		StaticDurationS: rt.Summary.NoTrafficTravelTimeInSeconds,
 		DistanceM:       rt.Summary.LengthInMeters,
 		Polyline:        geo.Encode(pts),
-		Raw:             raw,
 		TrafficKnown:    true,
 	}
 	for _, s := range rt.Sections {

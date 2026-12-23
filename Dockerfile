@@ -7,9 +7,11 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+# The version the app shows: a release (1.0.0) or the build of a commit (edge-1a2b3c4).
+ARG VERSION=dev
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags="-s -w" -o /out/wannlos ./cmd/wannlos \
+    go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /out/wannlos ./cmd/wannlos \
  && mkdir /out/data
 
 # No config, addresses or keys in the image: everything is set in the web UI and stored in /data.
@@ -19,7 +21,7 @@ COPY --from=build /out/wannlos /wannlos
 # Pre-create /data owned by nonroot so a fresh named volume is writable.
 COPY --from=build --chown=65532:65532 /out/data /data
 VOLUME /data
-ENV COMMUTE_DB=/data/wannlos.db COMMUTE_LISTEN=:8080
+ENV WANNLOS_DB=/data/wannlos.db WANNLOS_LISTEN=:8080
 EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/wannlos"]
