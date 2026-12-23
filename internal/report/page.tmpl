@@ -16,17 +16,14 @@
       {{if gt (len .Providers) 1}}<nav class="seg" aria-label="Data source">{{range .Providers}}<a href="{{$.Query .}}"{{if eq . $.Provider}} aria-current="true"{{end}}>{{provider .}}</a>{{end}}</nav>{{end}}
       {{with .C}}
       {{with $.Dirs}}<nav class="seg" aria-label="Direction">{{range .}}<a href="{{$.DirHref .ID}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
-      {{if $.SignedIn}}<details class="menu more">
-        <summary class="btn btn--ghost btn--icon" aria-label="Actions for {{.Name}}" title="Actions">{{icon "dots"}}</summary>
-        <div class="menu__body menu__body--list" role="menu">
-          <a href="commute?id={{.ID}}" role="menuitem">{{icon "pencil"}} Edit</a>
-          <form method="post" action="commute-pause"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="enabled" value="{{if .Enabled}}0{{else}}1{{end}}">
-            <button type="submit" role="menuitem">{{if .Enabled}}{{icon "player-pause"}} Pause sampling{{else}}{{icon "player-play"}} Resume sampling{{end}}</button></form>
-          {{if not $.Reverse}}<a href="commute?reverse={{.ID}}" role="menuitem">{{icon "arrows-up-down"}} Add the return trip</a>{{end}}
-          <form method="post" action="commute-delete" data-confirm="Delete {{.Name}} and all its samples? This can't be undone."><input type="hidden" name="id" value="{{.ID}}">
-            <button type="submit" class="danger" role="menuitem">{{icon "trash"}} Delete</button></form>
-        </div>
-      </details>{{end}}
+      {{with $.Ask}}<button type="button" class="btn btn--ghost btn--icon" popovertarget="acts" style="anchor-name: --acts" aria-haspopup="menu" aria-label="Actions for {{.Name}}" title="Actions">{{icon "dots"}}</button>
+      <div class="popup menu" id="acts" popover role="menu" aria-label="Actions for {{.Name}}" style="position-anchor: --acts">
+        <a href="commute?id={{.ID}}" role="menuitem">{{icon "pencil"}} Edit</a>
+        <form method="post" action="commute-pause"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="enabled" value="{{if .Enabled}}0{{else}}1{{end}}">
+          <button type="submit" role="menuitem">{{if .Enabled}}{{icon "player-pause"}} Pause sampling{{else}}{{icon "player-play"}} Resume sampling{{end}}</button></form>
+        {{if not $.Reverse}}<a href="commute?reverse={{.ID}}" role="menuitem">{{icon "arrows-up-down"}} Add the return trip</a>{{end}}
+        <button type="button" class="danger" role="menuitem" commandfor="ask-delete" command="show-modal">{{icon "trash"}} Delete…</button>
+      </div>{{end}}
       {{end}}
     </div>{{end}}
   </div>
@@ -37,9 +34,11 @@
   </nav>{{end}}
 
   {{with .Flash}}
-  {{if .Saved}}<div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>{{if .New}}Added {{$.C.Name}}.{{else}}Saved {{$.C.Name}}.{{end}}</b>{{range .Notes}}{{.}}<br>{{end}}
-    {{if and .New (not $.Reverse)}}<p style="margin:8px 0 0"><a class="btn btn--outline btn--sm" href="commute?reverse={{$.C.ID}}">{{icon "arrows-up-down"}} Add the return trip</a></p>{{end}}</div></div>{{end}}
-  {{with .Deleted}}<div class="alert alert--success" role="status">{{icon "circle-check"}}<div><b>Deleted {{.}}</b> and its samples.</div></div>{{end}}
+  {{if .Saved}}<div class="toast" role="status" data-toast{{if or .Notes (and .New (not $.Reverse))}} data-sticky{{end}}>{{icon "circle-check"}}<div><b>{{if .New}}Added {{$.C.Name}}{{else}}Saved {{$.C.Name}}{{end}}</b>{{range .Notes}}<p>{{.}}</p>{{end}}
+    {{if and .New (not $.Reverse)}}<a class="btn btn--outline btn--sm" href="commute?reverse={{$.C.ID}}">{{icon "arrows-up-down"}} Add the return trip</a>{{end}}</div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>
+  {{else if .Deleted}}{{template "toast" (printf "Deleted %s and its history" .Deleted)}}
+  {{else if and $.C (eq .Sampling "off")}}{{template "toast" (printf "Paused %s" $.C.Name)}}
+  {{else if and $.C (eq .Sampling "on")}}{{template "toast" (printf "Sampling %s again" $.C.Name)}}{{end}}
   {{end}}
 
   {{if .NoKey}}
@@ -235,6 +234,7 @@
   </section>
   {{end}}
 
+{{with .Ask}}{{template "ask-commute" .}}{{end}}
 {{template "bottom" .}}
 </body>
 </html>

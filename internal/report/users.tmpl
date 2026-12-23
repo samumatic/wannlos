@@ -14,7 +14,7 @@
     <a class="btn btn--primary" href="users?new=1">{{icon "user-plus"}} Add account</a>
   </div>
 
-  {{with .Done}}<div class="toast" role="status" data-toast>{{icon "circle-check"}}<div><b>{{.}}</b></div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
+  {{with .Done}}{{template "toast" .}}{{end}}
 
   <div class="utiles">
     <div class="utile"><span>People</span><b>{{len .People}}</b><em>{{.Admins}} admin{{if ne .Admins 1}}s{{end}}</em></div>
@@ -72,14 +72,15 @@
       {{if .SSO}}<div class="drawer__line drawer__line--flat">{{icon "login"}}<span>{{if $.OIDC}}{{$.SSOName}}{{else}}Single sign-on{{end}}</span>
         {{if .HasPassword}}<form method="post" action="users"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="btn btn--outline btn--sm" name="action" value="unlink">Unlink</button></form>{{else}}<span class="help">Set a password to unlink</span>{{end}}</div>{{end}}
     </div>
-    {{if ne .ID $.Me}}<details class="drawer__blk drawer__danger">
-      <summary><h3>Delete account</h3><span class="btn btn--ghost btn--sm">{{icon "trash"}} Delete…</span></summary>
-      <form method="post" action="users" class="stack">
-        <input type="hidden" name="id" value="{{.ID}}">
-        <p class="help">Removes {{.Name}}'s commutes, samples and API tokens. This can't be undone.</p>
-        <button type="submit" class="btn btn--danger btn--sm" name="action" value="delete">{{icon "trash"}} Delete {{.Name}}</button>
-      </form>
-    </details>{{else}}<p class="help drawer__note">To delete your own account, use your <a href="profile">profile</a>.</p>{{end}}
+    {{if ne .ID $.Me}}<div class="drawer__blk drawer__danger">
+      <h3>Delete account</h3><button type="button" class="btn btn--ghost btn--sm btn--ask" commandfor="ask-user" command="show-modal">{{icon "trash"}} Delete…</button>
+      <dialog class="dialog dialog--ask" id="ask-user" role="alertdialog" aria-labelledby="ask-user-h" aria-describedby="ask-user-p" closedby="any">
+        <div><h2 id="ask-user-h">Delete {{.Name}}?</h2><p id="ask-user-p">The account goes with everything in it. This can't be undone.</p></div>
+        <ul class="losses"><li>Commutes and their history <b>{{.Commutes}}</b></li><li>API tokens <b>{{.Tokens}}</b></li></ul>
+        <div class="dialog__foot"><button type="button" class="btn btn--ghost" commandfor="ask-user" command="close" autofocus>Cancel</button>
+          <form method="post" action="users"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="btn btn--danger" name="action" value="delete">Delete account</button></form></div>
+      </dialog>
+    </div>{{else}}<p class="help drawer__note">To delete your own account, use your <a href="profile">profile</a>.</p>{{end}}
   </aside>{{end}}
 
   {{if .New}}
@@ -103,12 +104,6 @@
 {{template "bottom" .}}
 <script>
 (function () {
-  const toast = document.querySelector('[data-toast]');
-  if (toast) {
-    const hide = function () { toast.classList.add('is-leaving'); setTimeout(function () { toast.remove(); }, 200); };
-    toast.querySelector('[data-toast-close]').addEventListener('click', hide);
-    setTimeout(hide, 5000);
-  }
   // A click anywhere on a row opens that person, like the link on the name.
   document.querySelectorAll('.people tr[data-href]').forEach(function (tr) {
     tr.addEventListener('click', function (e) { if (!e.target.closest('a, button')) location.href = tr.dataset.href; });
@@ -116,7 +111,7 @@
   // The panel closes with Escape; focus starts inside it.
   const d = document.querySelector('[data-drawer]');
   if (d) {
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') location.href = 'users'; });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) location.href = 'users'; });
     if (!d.querySelector('[autofocus]')) d.focus();
   }
 })();

@@ -142,7 +142,7 @@ func TestTripFlow(t *testing.T) {
 		t.Fatalf("edit at the limit: %d", code)
 	}
 
-	if code, where := do(t, c, srv, "POST", "/trips/1/delete", url.Values{}); code != http.StatusSeeOther || where != "/trips" {
+	if code, where := do(t, c, srv, "POST", "/trips/1/delete", url.Values{}); code != http.StatusSeeOther || !strings.HasPrefix(where, "/trips?deleted=") {
 		t.Fatalf("delete: %d %s", code, where)
 	}
 	if _, err := st.TripOf(ctx, 1, 1); err != store.ErrNoTrip {

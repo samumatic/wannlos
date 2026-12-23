@@ -255,16 +255,10 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
     if (!input || !input.offsetParent) return;
     e.preventDefault(); input.focus();
   });
-  document.querySelectorAll('form[data-confirm]').forEach(function (f) {
-    f.addEventListener('submit', function (e) { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
-  });
   document.querySelectorAll('[data-sheet-open]').forEach(function (b) {
     var sheet = document.getElementById(b.dataset.sheetOpen);
     if (!sheet || !sheet.showModal) return; // without <dialog>, the Account tab is a plain link to the profile
     b.addEventListener('click', function (e) { e.preventDefault(); sheet.showModal(); });
-  });
-  document.querySelectorAll('dialog.sheet').forEach(function (sheet) {
-    sheet.addEventListener('click', function (e) { if (e.target === sheet) sheet.close(); }); // the backdrop
   });
 })();
 // Account menu in the sidebar: a click outside or Escape closes it.
@@ -311,8 +305,94 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
   });
 })();
 </script>
+{{template "popups-script"}}
 {{template "forms-script"}}
 {{template "theme-script"}}
+{{end}}
+
+{{/* Toast: what just happened. One at a time, at the bottom; it fades on its own unless data-sticky. */}}
+{{define "toast"}}<div class="toast" role="status" data-toast>{{icon "circle-check"}}<div><b>{{.}}</b></div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
+
+{{/* Asks before a commute is deleted (report, commute form). Data: *deleteAsk. */}}
+{{define "ask-commute"}}
+<dialog class="dialog dialog--ask" id="ask-delete" role="alertdialog" aria-labelledby="ask-delete-h" aria-describedby="ask-delete-p" closedby="any">
+  <div><h2 id="ask-delete-h">Delete {{.Name}}?</h2><p id="ask-delete-p">Its history can't be brought back.{{if .Enabled}} To stop asking for traffic but keep the report, pause it instead.{{end}}</p></div>
+  <ul class="losses"><li>Observed drives <b>{{.Drives}}</b></li>{{with .Since}}<li>Collected since <b>{{.}}</b></li>{{end}}{{range .Back}}<li>The way back, {{.}} <b>stays</b></li>{{end}}</ul>
+  <div class="dialog__foot">
+    {{if .Enabled}}<form method="post" action="commute-pause"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="enabled" value="0"><button type="submit" class="btn btn--outline dialog__alt">Pause instead</button></form>{{end}}
+    <button type="button" class="btn btn--ghost" commandfor="ask-delete" command="close" autofocus>Cancel</button>
+    <form method="post" action="commute-delete"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="btn btn--danger">Delete commute</button></form>
+  </div>
+</dialog>
+{{end}}
+
+{{define "popups-script"}}
+<template id="toast-tpl">{{template "toast" ""}}</template>
+<script>
+// Popups. The browser opens and closes them itself (popover, command/commandfor, closedby) and keeps
+// the keyboard inside a dialog. This adds what it doesn't: a fallback for browsers without commands,
+// focus back on the button when the dialog came from a menu, arrow keys in menus, and toasts.
+(function () {
+  var opener = null;
+  var native = 'commandForElement' in HTMLButtonElement.prototype, light = 'closedBy' in HTMLDialogElement.prototype;
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button[commandfor]');
+    if (!b) return;
+    var d = document.getElementById(b.getAttribute('commandfor')), show = b.getAttribute('command') === 'show-modal';
+    if (!d) return;
+    if (show) { var m = b.closest('[popover]'); opener = m ? document.querySelector('[popovertarget="' + m.id + '"]') : b; }
+    if (native) return;
+    if (show && !d.open) { if (m && m.hidePopover) m.hidePopover(); d.showModal(); } else if (!show) d.close();
+  }, true);
+  document.querySelectorAll('dialog').forEach(function (d) {
+    d.addEventListener('close', function () { if (opener) { opener.focus(); opener = null; } });
+    if (light && d.hasAttribute('closedby')) return;
+    d.addEventListener('click', function (e) { // a click on the backdrop, not on the dialog's own padding
+      var r = d.getBoundingClientRect();
+      if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close();
+    });
+  });
+  // sent back with an error; its tab has to be showing first, or the field can't take the focus
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('dialog[data-open]').forEach(function (d) { d.showModal(); });
+  });
+  document.querySelectorAll('[popover][role=menu]').forEach(function (m) {
+    function items() { return [].slice.call(m.querySelectorAll('[role=menuitem]')); }
+    m.addEventListener('toggle', function (e) { if (e.newState === 'open') items()[0].focus(); });
+    m.addEventListener('keydown', function (e) {
+      var l = items(), i = l.indexOf(document.activeElement), n = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key];
+      if (n === undefined) return;
+      e.preventDefault(); l[(n + l.length) % l.length].focus();
+    });
+  });
+
+  // Toasts wait while the pointer or focus is on them.
+  function wire(t) {
+    var timer = null, held = false;
+    function hide() { t.classList.add('is-leaving'); setTimeout(function () { t.remove(); }, 200); }
+    function arm() { clearTimeout(timer); if (!held && !t.hasAttribute('data-sticky')) timer = setTimeout(hide, 5000); }
+    t.querySelector('[data-toast-close]').addEventListener('click', hide);
+    ['pointerenter', 'focusin'].forEach(function (ev) { t.addEventListener(ev, function () { held = true; clearTimeout(timer); }); });
+    ['pointerleave', 'focusout'].forEach(function (ev) { t.addEventListener(ev, function () { held = false; arm(); }); });
+    arm();
+  }
+  var first = document.querySelector('[data-toast]');
+  if (first) {
+    wire(first);
+    // the address keeps no trace of it, so a reload doesn't say it again
+    var u = new URL(location.href);
+    ['saved', 'new', 'note', 'deleted', 'sampling', 'done'].forEach(function (k) { u.searchParams.delete(k); });
+    if (u.href !== location.href) history.replaceState(history.state, '', u.href);
+  }
+  var tpl = document.getElementById('toast-tpl');
+  window.toast = function (text) {
+    document.querySelectorAll('[data-toast]').forEach(function (t) { t.remove(); });
+    var t = tpl.content.firstElementChild.cloneNode(true);
+    document.body.appendChild(t); wire(t);
+    t.querySelector('b').textContent = text;
+  };
+})();
+</script>
 {{end}}
 
 {{define "forms-script"}}
@@ -630,12 +710,6 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
       if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(src.textContent).then(done, select); else select();
     });
   });
-  const toast = document.querySelector('[data-toast]');
-  if (toast) {
-    const hide = function () { toast.classList.add('is-leaving'); setTimeout(function () { toast.remove(); }, 200); };
-    toast.querySelector('[data-toast-close]').addEventListener('click', hide);
-    setTimeout(hide, 4000);
-  }
 })();
 </script>
 {{end}}

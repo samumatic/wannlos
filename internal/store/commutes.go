@@ -372,6 +372,14 @@ func (s *Store) SampleCounts(ctx context.Context) (map[int64]int, error) {
 	return out, rows.Err()
 }
 
+// DriveStats counts a commute's successful observed drives on every route it ever had, and gives the
+// day of the first (YYYY-MM-DD, empty without drives): what deleting the commute takes along.
+func (s *Store) DriveStats(ctx context.Context, id int64) (n int, first string, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MIN(local_date), '') FROM samples
+		WHERE commute_id = ? AND kind = 'observed' AND duration_s IS NOT NULL`, id).Scan(&n, &first)
+	return n, first, err
+}
+
 // schemaVersion is bumped with each migration in migrate.
 const schemaVersion = 9
 

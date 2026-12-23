@@ -77,7 +77,7 @@ func TestCommuteFlow(t *testing.T) {
 		t.Fatalf("stored %+v", w)
 	}
 	code, body = do(t, c, srv, "GET", loc, nil)
-	if code != 200 || !strings.Contains(body, "Added To work.") || !strings.Contains(body, "commute?reverse=1") || !strings.Contains(body, "matched Resolved Some Street 2, Town") {
+	if code != 200 || !strings.Contains(body, "Added To work<") || !strings.Contains(body, "commute?reverse=1") || !strings.Contains(body, "matched Resolved Some Street 2, Town") {
 		t.Fatalf("after add: %d", code)
 	}
 	if _, body := do(t, c, srv, "GET", "/settings", nil); !strings.Contains(body, "<h2>TomTom</h2>") || !strings.Contains(body, "Busiest day 18 of 600") {
@@ -103,6 +103,14 @@ func TestCommuteFlow(t *testing.T) {
 	}
 	if _, body := do(t, c, srv, "GET", "/c/1?saved=1&new=1", nil); strings.Contains(body, "commute?reverse=1") {
 		t.Fatal("return trip offered although it exists")
+	}
+
+	// both places that delete ask first, and say what goes and what stays
+	for _, p := range []string{"/c/1", "/commute?id=1"} {
+		if _, body := do(t, c, srv, "GET", p, nil); !strings.Contains(body, "Delete To work?") || !strings.Contains(body, "Observed drives <b>0</b>") ||
+			!strings.Contains(body, "The way back, Back home <b>stays</b>") || !strings.Contains(body, "Pause instead") {
+			t.Fatalf("%s: no delete dialog", p)
+		}
 	}
 
 	// a trip and its return trip are one route, named after the place; the header switches direction
@@ -175,11 +183,14 @@ func TestCommuteFlow(t *testing.T) {
 		t.Fatal("roadworks default")
 	}
 	// pause from the ⋯ menu
-	if code, loc := do(t, c, srv, "POST", "/commute-pause", url.Values{"id": {"2"}, "enabled": {"0"}}); code != http.StatusSeeOther || loc != "/c/2" {
+	if code, loc := do(t, c, srv, "POST", "/commute-pause", url.Values{"id": {"2"}, "enabled": {"0"}}); code != http.StatusSeeOther || loc != "/c/2?sampling=off" {
 		t.Fatalf("pause: %d %s", code, loc)
 	}
 	if b, _ := st.CommuteOf(ctx, 1, 2); b.Enabled {
 		t.Fatal("not paused")
+	}
+	if _, body := do(t, c, srv, "GET", "/c/2?sampling=off", nil); !strings.Contains(body, "Paused Back home") || strings.Contains(body, "Pause instead") {
+		t.Fatal("no pause notice, or the delete dialog offers to pause a paused commute")
 	}
 
 	if code, loc := do(t, c, srv, "POST", "/commute-delete", url.Values{"id": {"1"}}); code != http.StatusSeeOther || !strings.Contains(loc, "deleted=To+work") {

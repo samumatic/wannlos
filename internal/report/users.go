@@ -50,7 +50,6 @@ type profileToken struct {
 	Week       int    // requests in the last 7 days
 	Unused     string // "unused 9 weeks" or "never used" once stale, else ""
 	New        bool   // just created: its secret is shown in the row, once
-	Confirm    bool   // asking whether to revoke it (profile?revoke=ID)
 }
 
 // staleAfter is how long a token may go unused before the profile suggests revoking it.
@@ -116,9 +115,8 @@ func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, code int,
 	}
 	loc := s.Live.Get().Location
 	now := time.Now().In(loc)
-	confirm, _ := strconv.ParseInt(r.URL.Query().Get("revoke"), 10, 64)
 	for _, t := range toks {
-		row := profileToken{ID: t.ID, Name: t.Name, Hint: t.Hint, Created: fmtDate(t.CreatedAt.In(loc), now, false), Week: t.Week, Confirm: t.ID == confirm}
+		row := profileToken{ID: t.ID, Name: t.Name, Hint: t.Hint, Created: fmtDate(t.CreatedAt.In(loc), now, false), Week: t.Week}
 		last := t.CreatedAt
 		if !t.LastUsed.IsZero() {
 			row.LastUsed, last = tokenUsed(t.LastUsed.In(loc), now), t.LastUsed

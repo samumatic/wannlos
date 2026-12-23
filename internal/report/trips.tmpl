@@ -49,6 +49,7 @@
     <p class="help tp-cost">{{icon "info-circle"}} <span id="tp-cost">A forecast asks for every start in the window, then for the starts next to the two quickest.</span>{{with .Room}} {{.}}{{end}}</p>
   </section>
 
+  {{with .Deleted}}{{template "toast" (printf "Deleted the trip %s" .)}}{{end}}
   {{if not .EditID}}
   {{if .Upcoming}}
   <div class="toolbar"><h2 class="section-title">Coming up</h2>{{if .Full}}<span class="help">{{.MaxTrips}} at a time</span>{{end}}</div>
@@ -61,6 +62,16 @@
   <div class="tp-list">{{range .Done}}{{template "triprow" .}}{{end}}</div>
   {{end}}
   {{end}}
+<div class="popup popup--form" id="fav" popover role="dialog" aria-labelledby="fav-h" style="position-anchor: --fav">
+  <h2 id="fav-h">Save this place</h2>
+  <form class="stack">
+    <div class="field"><label for="fav-name">Name</label>
+      <input type="text" id="fav-name" name="fav_name" maxlength="80" placeholder="Like Home or Parents" autocomplete="off" required>
+      <p class="help" data-addr></p><p class="err" role="alert" hidden></p></div>
+    <div class="dialog__foot"><button type="button" class="btn btn--ghost btn--sm" popovertarget="fav" popovertargetaction="hide">Cancel</button><button type="submit" class="btn btn--primary btn--sm">Save place</button></div>
+  </form>
+  <p class="help" data-none hidden>Pick a place from the suggestions first, then save it here.</p>
+</div>
 {{template "bottom" .}}
 <script>
 (function () {
@@ -86,25 +97,51 @@
   [from, to, day].forEach(function (el) { el.addEventListener('input', cost); });
   form.querySelectorAll('input[name=every]').forEach(function (el) { el.addEventListener('change', cost); });
   cost();
-  // ☆ next to a picked place saves it as a favourite (managed on the Profile page)
+  // The star next to a picked place saves it as a favourite (managed on the Profile page).
+  var pop = document.getElementById('fav'), favForm = pop.querySelector('form'), favName = favForm.elements.fav_name;
+  var favErr = pop.querySelector('.err'), favAddr = pop.querySelector('[data-addr]'), none = pop.querySelector('[data-none]'), cur = null;
   Object.keys(boxes).forEach(function (name) {
     var b = boxes[name], label = document.querySelector('label[for=' + name + '_q]');
     var star = document.createElement('button');
-    star.type = 'button'; star.className = 'addr-fav'; star.textContent = '☆';
-    star.title = 'Save as favourite'; star.setAttribute('aria-label', 'Save this place as a favourite');
+    star.type = 'button'; star.className = 'addr-fav'; star.innerHTML = {{icon "star"}};
+    function mark(as) {
+      star.classList.toggle('is-saved', !!as);
+      star.title = as ? 'Saved as ' + as : 'Save as favourite';
+      star.setAttribute('aria-label', as ? 'Saved as ' + as : 'Save this place as a favourite');
+    }
+    mark('');
+    star.setAttribute('aria-haspopup', 'dialog');
     label.parentNode.insertBefore(star, label.nextSibling);
+    b.q.addEventListener('input', function () { mark(''); });
     star.addEventListener('click', function () {
-      if (!b.coords.value) { alert('Pick the place from the suggestions first, then save it.'); return; }
-      var n = prompt('Name for this place, like Home or Work:'); if (!n || !n.trim()) return;
-      var body = new URLSearchParams({ name: n.trim(), coords: b.coords.value, label: b.label.value || b.q.value });
-      fetch('places', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json' }, body: body })
-        .then(function (r) { return r.json(); }).then(function (d) {
-          if (d.error) { alert(d.error); return; }
-          star.textContent = '★'; star.title = 'Saved as ' + n.trim();
-          var ll = b.coords.value.split(',');
-          saved.unshift({ name: n.trim(), label: body.get('label'), lat: +ll[0], lon: +ll[1] });
-        }).catch(function () { alert('Saving failed. Try again.'); });
+      if (cur) cur.star.style.anchorName = '';
+      cur = { box: b, star: star, mark: mark };
+      star.style.anchorName = '--fav';
+      var ok = !!b.coords.value;
+      favForm.hidden = !ok; none.hidden = ok; favErr.hidden = true;
+      favName.value = ''; favAddr.textContent = b.label.value || b.q.value;
+      pop.showPopover();
+      if (ok) favName.focus();
     });
+  });
+  pop.addEventListener('toggle', function (e) {
+    if (e.newState === 'closed' && cur && (document.activeElement === document.body || pop.contains(document.activeElement))) cur.star.focus();
+  });
+  favForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var n = favName.value.trim(), b = cur.box, c = cur; if (!n) { favName.focus(); return; }
+    var body = new URLSearchParams({ name: n, coords: b.coords.value, label: b.label.value || b.q.value });
+    var btn = favForm.querySelector('button[type=submit]'); btn.disabled = true;
+    function fail(msg) { favErr.textContent = msg; favErr.hidden = false; favName.focus(); }
+    fetch('places', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json' }, body: body })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        btn.disabled = false;
+        if (d.error) { fail(d.error); return; }
+        c.mark(n);
+        var ll = b.coords.value.split(',');
+        saved.unshift({ name: n, label: body.get('label'), lat: +ll[0], lon: +ll[1] });
+        pop.hidePopover(); toast('Saved ' + n + ' to your places');
+      }).catch(function () { btn.disabled = false; fail('Saving failed. Try again.'); });
   });
 })();
 </script>

@@ -52,15 +52,13 @@
       <div class="rw-map" id="rw-map" data-tiles="{{.Tiles}}" role="region" aria-label="Map of routes and roadworks"></div>
       <div class="rw-over rw-over--tr">
         <button type="button" class="btn btn--outline btn--sm btn--icon" id="rw-fit" title="Show all routes" aria-label="Show all routes">{{icon "maximize"}}</button>
-        <details class="menu more rw-style">
-          <summary class="btn btn--outline btn--sm btn--icon" aria-label="Map style" title="Map style">{{icon "stack-2"}}</summary>
-          <div class="menu__body menu__body--list" role="radiogroup" aria-label="Map style">
+        <button type="button" class="btn btn--outline btn--sm btn--icon" popovertarget="rw-style" style="anchor-name: --rw-style" title="Map style" aria-label="Map style">{{icon "stack-2"}}</button>
+          <div class="popup menu" id="rw-style" popover role="radiogroup" aria-label="Map style" style="position-anchor: --rw-style">
             <label><input type="radio" name="rw-style" value="standard"> Standard</label>
             <label><input type="radio" name="rw-style" value="muted"> Muted</label>
             <label><input type="radio" name="rw-style" value="dark"> Dark</label>
             <label><input type="radio" name="rw-style" value="satellite"> Satellite</label>
           </div>
-        </details>
       </div>
       <ul class="rw-legend rw-over rw-over--bl" aria-label="Legend">
         <li><i class="rw-key rw-key--danger"></i>3+ min</li>
@@ -146,7 +144,7 @@
     if (input) input.checked = true;
     try { localStorage.setItem('rw-style', name); } catch {}
   }
-  document.querySelectorAll('input[name="rw-style"]').forEach(i => i.addEventListener('change', () => { setStyle(i.value); i.closest('details').open = false; }));
+  document.querySelectorAll('input[name="rw-style"]').forEach(i => i.addEventListener('change', () => { setStyle(i.value); document.getElementById('rw-style').hidePopover(); }));
 
   const color = w => w.status === 'planned' ? css('--color-fg-subtle')
     : w.sev === 'danger' ? css('--color-danger-solid') || '#e5484d'

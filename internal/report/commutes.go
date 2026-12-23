@@ -88,6 +88,35 @@ type commuteForm struct {
 	FromSetup bool // the first-run guide sent the user here
 	Summary   formSummary
 	Every     []everyOption // "Sample every" choices
+	Ask       *deleteAsk    // the delete dialog of a saved commute
+}
+
+// deleteAsk is what the dialog that asks before deleting a commute says.
+type deleteAsk struct {
+	ID      int64
+	Name    string
+	Drives  int
+	Since   string   // month of the first drive, "Oct 2026"
+	Back    []string // the commutes running the other way, which stay
+	Enabled bool
+}
+
+func (s *Server) askDelete(ctx context.Context, c store.Commute, all []store.Commute) *deleteAsk {
+	a := &deleteAsk{ID: c.ID, Name: c.Name, Enabled: c.Enabled}
+	n, first, err := s.Store.DriveStats(ctx, c.ID)
+	if err != nil {
+		slog.Error("drive stats", "err", err)
+	}
+	a.Drives = n
+	if t, err := time.Parse("2006-01-02", first); err == nil {
+		a.Since = t.Format("Jan 2006")
+	}
+	for _, o := range all {
+		if o.ID != c.ID && o.Origin == c.Destination && o.Destination == c.Origin {
+			a.Back = append(a.Back, o.Name)
+		}
+	}
+	return a
 }
 
 var dayOrder = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
@@ -134,6 +163,11 @@ func (s *Server) renderCommute(w http.ResponseWriter, r *http.Request, code int,
 	v.FromSetup = r.FormValue("guide") == "1"
 	all, mine := s.formData(r.Context(), uid(r))
 	summarizeForm(s.Live.Get(), v, c, all, mine)
+	if v.ID != 0 { // the dialog names the commute as saved, not as typed
+		if saved, err := s.Store.CommuteOf(r.Context(), uid(r), v.ID); err == nil {
+			v.Ask = s.askDelete(r.Context(), saved, mine)
+		}
+	}
 	if r.Method == http.MethodPost {
 		v.Summary.AddBack = r.PostFormValue("also_back") == "1"
 	} else {
@@ -418,7 +452,11 @@ func (s *Server) commutePause(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "saving failed", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "c/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+	state := "off"
+	if c.Enabled {
+		state = "on"
+	}
+	http.Redirect(w, r, "c/"+strconv.FormatInt(id, 10)+"?sampling="+state, http.StatusSeeOther)
 }
 
 type testResult struct {

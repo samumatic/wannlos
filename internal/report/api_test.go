@@ -131,8 +131,8 @@ func TestAPI(t *testing.T) {
 	if len(ts) != 1 || ts[0].Week < 1 || ts[0].LastUsed.IsZero() {
 		t.Fatalf("token use not counted: %+v", ts)
 	}
-	// Revoke asks first, in the token's own row, without JavaScript.
-	if _, p := do(t, c, srv, "GET", "/profile?revoke=1", nil); !strings.Contains(p, "Revoke <b>Laptop</b>?") || !strings.Contains(p, `name="id" value="1"`) {
+	// Revoke asks first, in a dialog.
+	if _, p := do(t, c, srv, "GET", "/profile", nil); !strings.Contains(p, `commandfor="ask-token-1"`) || !strings.Contains(p, "Revoke Laptop?") || !strings.Contains(p, `name="id" value="1"`) {
 		t.Fatal("no revoke confirmation")
 	}
 	if code, _ := do(t, c, srv, "POST", "/profile/token-delete", url.Values{"id": {"1"}}); code != http.StatusSeeOther || len(ts) != 1 {
