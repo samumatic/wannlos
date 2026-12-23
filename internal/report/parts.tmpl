@@ -68,7 +68,7 @@
       if (!key && !box.dataset.saved) { show('fail', ICON.fail + '<span>Paste a key first.</span>'); return; }
       var my = ++seq;
       show('busy', ICON.busy + '<span>Checking with ' + (prov() === 'google' ? 'Google' : 'TomTom') + '…</span>');
-      if (btn) btn.disabled = true;
+      if (btn) { btn.disabled = true; btn.classList.add('is-busy'); }
       fetch('settings/keycheck', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({ provider: prov(), key: key }) })
         .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
         .then(function (d) {
@@ -89,7 +89,7 @@
           show(all ? 'ok' : d.ok ? 'warn' : 'fail', (d.ok ? ICON.ok : ICON.fail) + '<span><b>' + esc(d.summary) + '</b>' + (parts ? '<span class="keystatus__parts">' + parts + '</span>' : '') + '</span>');
         })
         .catch(function () { if (my === seq) { show('fail', ICON.fail + '<span>The check itself failed. Are you still signed in?</span>'); lock(false); } })
-        .finally(function () { if (btn) btn.disabled = false; });
+        .finally(function () { if (btn) { btn.disabled = false; btn.classList.remove('is-busy'); } });
     }
     if (btn) btn.addEventListener('click', run);
     input.addEventListener('paste', function () { setTimeout(run, 30); });

@@ -399,7 +399,8 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
 <script>
 // Forms. A field marked with an error gets aria-invalid, and its error and help text are tied to the
 // input, so a screen reader reads them with it; the "Not saved" box lists links to each such field.
-// A submitted form disables its buttons until the next page, so a double tap saves once.
+// A submitted form disables its buttons until the next page, so a double tap saves once; the pressed
+// one shows a spinner.
 // [data-reveal] buttons show or hide the password next to them.
 (function () {
   var n = 0;
@@ -439,7 +440,9 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
     f.addEventListener('submit', function (e) {
       setTimeout(function () {
         if (e.defaultPrevented) return;
-        f.querySelectorAll('button[type=submit], button:not([type])').forEach(function (b) { b.disabled = true; b.classList.add('is-busy'); });
+        var all = [].slice.call(f.querySelectorAll('button[type=submit], button:not([type])')), hit = e.submitter || all[0];
+        all.forEach(function (b) { if (!b.disabled) { b.disabled = true; b.dataset.held = ''; } });
+        if (hit) hit.classList.add('is-busy');
         f.setAttribute('aria-busy', 'true');
       }, 0);
     });
@@ -447,7 +450,8 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
   // Back/forward cache: a page shown again from history gets its buttons back.
   addEventListener('pageshow', function (e) {
     if (!e.persisted) return;
-    document.querySelectorAll('.is-busy').forEach(function (b) { b.disabled = false; b.classList.remove('is-busy'); });
+    document.querySelectorAll('[data-held]').forEach(function (b) { b.disabled = false; delete b.dataset.held; });
+    document.querySelectorAll('.is-busy').forEach(function (b) { b.classList.remove('is-busy'); });
     document.querySelectorAll('form[aria-busy]').forEach(function (f) { f.removeAttribute('aria-busy'); });
   });
   document.querySelectorAll('[data-reveal]').forEach(function (b) {
