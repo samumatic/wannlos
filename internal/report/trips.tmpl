@@ -131,17 +131,18 @@
     e.preventDefault();
     var n = favName.value.trim(), b = cur.box, c = cur; if (!n) { favName.focus(); return; }
     var body = new URLSearchParams({ name: n, coords: b.coords.value, label: b.label.value || b.q.value });
-    var btn = favForm.querySelector('button[type=submit]'); btn.disabled = true;
+    var btn = favForm.querySelector('button[type=submit]'); btn.disabled = true; btn.classList.add('is-busy');
+    function done() { btn.disabled = false; btn.classList.remove('is-busy'); }
     function fail(msg) { favErr.textContent = msg; favErr.hidden = false; favName.focus(); }
     fetch('places', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json' }, body: body })
       .then(function (r) { return r.json(); }).then(function (d) {
-        btn.disabled = false;
+        done();
         if (d.error) { fail(d.error); return; }
         c.mark(n);
         var ll = b.coords.value.split(',');
         saved.unshift({ name: n, label: body.get('label'), lat: +ll[0], lon: +ll[1] });
         pop.hidePopover(); toast('Saved ' + n + ' to your places');
-      }).catch(function () { btn.disabled = false; fail('Saving failed. Try again.'); });
+      }).catch(function () { done(); fail('Saving failed. Try again.'); });
   });
 })();
 </script>

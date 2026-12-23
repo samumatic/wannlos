@@ -174,7 +174,7 @@
   const form = document.getElementById('commute-form');
   const btn = document.getElementById('test'), out = document.getElementById('test-out');
   btn.addEventListener('click', function () {
-    btn.disabled = true; out.className = 'help'; out.textContent = 'Asking the providers…';
+    btn.disabled = true; btn.classList.add('is-busy'); out.className = 'help'; out.textContent = 'Asking the providers…';
     fetch('commute-test', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams(new FormData(form)) })
       .then(r => r.json()).then(function (d) {
         if (d.error) { out.className = 'err'; out.textContent = 'Not ready: ' + d.error; return; }
@@ -187,7 +187,7 @@
         });
         if (!out.childNodes.length) out.textContent = 'No provider configured.';
       }).catch(function () { out.className = 'err'; out.textContent = 'Test failed.'; })
-      .finally(function () { btn.disabled = false; });
+      .finally(function () { btn.disabled = false; btn.classList.remove('is-busy'); });
   });
 })();
 
