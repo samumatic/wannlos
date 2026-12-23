@@ -310,3 +310,31 @@ func TestTripAnswers(t *testing.T) {
 		t.Fatalf("accuracy %+v", acc)
 	}
 }
+
+func TestTripHolidays(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	nw, ni, nl := "51.450,7.010", "51.534,9.934", "52.370,4.895"
+	for _, c := range []struct {
+		name, origin, dest, day, want string
+	}{
+		{"nothing picked: nationwide", "", "", "2026-12-25", "Christmas Day"},
+		{"nothing picked: not one of a few states", "", "", "2027-01-06", ""},
+		{"only an end abroad picked: nationwide", nl, "", "2027-01-01", "New Year's Day"},
+		{"both ends abroad", nl, nl, "2026-12-25", ""},
+		{"a state without Epiphany", nw, ni, "2027-01-06", ""},
+		{"an end with Epiphany", nw, "48.137,11.575", "2027-01-06", "Epiphany"},
+	} {
+		if got := tripHolidays(c.origin, c.dest, now)[c.day]; got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	srv, _, _ := settingsServer(t)
+	c := client(t)
+	if code, _ := do(t, c, srv, "GET", "/trips/holidays", nil); code == http.StatusOK {
+		t.Error("holidays without signing in")
+	}
+	register(t, c, srv)
+	if code, body := do(t, c, srv, "GET", "/trips/holidays?origin="+nw+"&dest=", nil); code != http.StatusOK || !strings.HasPrefix(body, "{") {
+		t.Errorf("holidays: %d %s", code, body)
+	}
+}

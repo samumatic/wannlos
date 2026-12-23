@@ -61,6 +61,7 @@ type tripsView struct {
 	EveryOpts      []int
 	Saved          []savedPlace
 	MinDay, MaxDay string
+	Holidays       map[string]string // public holidays in reach, by date (see tripHolidays)
 	Errors         map[string]string
 	Upcoming, Done []tripRow
 	Full           bool   // the account has as many upcoming trips as allowed
@@ -108,6 +109,7 @@ func (s *Server) renderTrips(w http.ResponseWriter, r *http.Request, code int, f
 		v.EditID, v.Name, v.Origin, v.Dest, v.Errors = form.EditID, form.Name, form.Origin, form.Dest, form.Errors
 		v.Day, v.From, v.To, v.EveryMin = form.Day, form.From, form.To, form.EveryMin
 	}
+	v.Holidays = tripHolidays(v.Origin.Coords, v.Dest.Coords, now)
 	if v.EditID != 0 {
 		v.Base = "../../" // the form sits at /trips/{id}/edit
 	}
@@ -145,6 +147,29 @@ func (s *Server) renderTrips(w http.ResponseWriter, r *http.Request, code int, f
 	v.Full = upcoming >= collector.TripsPerUser && v.EditID == 0
 	v.Room = s.roomText(ctx, now)
 	render(w, tripsPage, code, v)
+}
+
+// tripHolidays are the public holidays the day picker marks, by date: those at either end of the
+// drive, or the nationwide ones while an end is still open and none is known to be in Germany.
+func tripHolidays(origin, dest string, now time.Time) map[string]string {
+	cal, out := holidays.Route(origin, dest), map[string]string{}
+	for i := 0; i <= collector.TripDaysAhead; i++ {
+		day := now.AddDate(0, 0, i).Format("2006-01-02")
+		h := cal.HolidayOn(day)
+		if len(cal.States) == 0 && (origin == "" || dest == "") {
+			h = holidays.Nationwide(day)
+		}
+		if h != "" {
+			out[day] = h
+		}
+	}
+	return out
+}
+
+// tripHolidaysJSON answers the day picker once a start or destination was picked.
+func (s *Server) tripHolidaysJSON(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	writeJSON(w, http.StatusOK, tripHolidays(q.Get("origin"), q.Get("dest"), s.now().In(s.Live.Get().Location)))
 }
 
 // savedPlaces are the places a trip's address boxes offer: favourites, then the commutes' ends,

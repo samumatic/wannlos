@@ -167,6 +167,20 @@ func Name(date, state string) string {
 	return ""
 }
 
+// Nationwide is the public holiday all of Germany has on date (YYYY-MM-DD), "" when there is none.
+func Nationwide(date string) string {
+	d, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return ""
+	}
+	for _, r := range rules {
+		if r.in == nil && r.date(d.Year()).Equal(d) {
+			return r.name
+		}
+	}
+	return ""
+}
+
 // Calendar answers "is this day a public holiday" for one route.
 type Calendar struct{ States []string }
 

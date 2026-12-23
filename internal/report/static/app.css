@@ -304,7 +304,10 @@ input:focus, select:focus { outline: none; border-color: var(--color-border-focu
 .field--error input { border-color: var(--color-danger-500); }
 input[type=number] { max-width: 9em; }
 input[type=time], input[data-clock] { max-width: 9em; }
-input[type=date] { max-width: 12em; }
+input[type=date], .daybtn { max-width: 12em; }
+.daybtn { text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
+.daybtn:focus-visible { outline: none; border-color: var(--color-border-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-border-focus) 20%, transparent); }
+.field--error .daybtn { border-color: var(--color-danger-500); }
 .inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); color: var(--color-fg-muted); }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-20) var(--space-24); }
 .form-grid .wide { grid-column: 1 / -1; }
@@ -637,6 +640,20 @@ form:has(input[name=provider][value=google]:checked) .for-tomtom, form:not(:has(
 .btn--ask, .cform__del { color: var(--color-danger-fg); }
 .btn--ask:hover:not(:disabled), .cform__del:hover:not(:disabled) { background: var(--color-danger-bg); color: var(--color-danger-fg); }
 
+/* month to pick a day from; a dot marks a public holiday */
+.cal__head { display: flex; align-items: center; justify-content: space-between; }
+.cal { display: grid; gap: 2px; }
+.cal > div { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cal span { padding: var(--space-4) 0; font-size: 12px; color: var(--color-fg-muted); }
+.cal button { position: relative; height: 44px; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--color-fg-default); font: 400 15px var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.cal button:hover:not(:disabled, [aria-selected=true]) { background: var(--ov-hover); }
+.cal button.is-other { color: var(--color-fg-muted); }
+.cal button:disabled { color: var(--color-fg-subtle); opacity: .5; cursor: default; }
+.cal button[aria-selected=true] { background: var(--color-accent-default); color: var(--color-fg-on-accent); font-weight: 600; }
+.cal button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 1px; }
+.cal .is-holiday::after { content: ""; position: absolute; left: calc(50% - 2px); bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--color-primary-500); }
+.cal__note::before { content: ""; display: inline-block; width: 4px; height: 4px; margin-right: var(--space-6); border-radius: 50%; background: var(--color-primary-500); vertical-align: middle; }
+
 /* popup: a menu, or one small form, at the button that opened it. Without anchor positioning, and on
    phones, it is a sheet at the bottom. */
 .popup { position: fixed; inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 480px; padding: var(--space-20) var(--space-16) calc(var(--space-20) + env(safe-area-inset-bottom)); border: var(--border-width-100) solid var(--ov-line); border-width: 1px 0 0;
@@ -661,6 +678,8 @@ form:has(input[name=provider][value=google]:checked) .for-tomtom, form:not(:has(
     .popup::backdrop { background: none; }
     .popup h2 { font-size: 14px; }
     .popup--form { width: 300px; padding: var(--space-16); }
+    .popup--cal { position-area: bottom span-right; }
+    .cal button { height: 34px; font-size: 13px; }
     .menu a, .menu button, .menu label { min-height: 36px; font-size: 14px; }
   }
 }
@@ -873,9 +892,12 @@ body:has(.savebar.is-dirty) .toast { bottom: 88px; }
 .people__chev { width: 24px; color: var(--color-fg-subtle); }
 .people__chev .ico { width: 16px; height: 16px; }
 .drawer-scrim { position: fixed; inset: 0; z-index: 40; background: var(--ov-dim); animation: vt-fade-in 200ms ease-out; }
-.drawer { position: fixed; z-index: 41; top: 0; right: 0; bottom: 0; width: min(400px, 100vw); display: flex; flex-direction: column; gap: var(--space-16); padding: var(--space-20); overflow-y: auto; background: var(--color-bg-surface); border-left: var(--border-width-100) solid var(--color-border-subtle); box-shadow: var(--shadow-xl); animation: drawer-in 220ms var(--ease-out); }
-@keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } }
-.drawer:focus { outline: none; }
+.drawer { position: fixed; z-index: 41; inset: 0 0 0 auto; width: min(400px, 100vw); max-width: none; height: auto; max-height: none; margin: 0; display: flex; flex-direction: column; gap: var(--space-16); padding: var(--space-20); overflow-y: auto; overscroll-behavior: contain; background: var(--ov-bg); color: var(--color-fg-default); border: 0; border-left: var(--border-width-100) solid var(--ov-line); box-shadow: var(--ov-shadow); animation: drawer-in 220ms var(--ease-out); }
+.drawer:not([open]) { display: none; }
+.drawer::backdrop { background: var(--ov-dim); }
+.drawer .facts > div { background: var(--color-bg-canvas); }
+.drawer .roleseg { background: var(--color-bg-canvas); }@keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } }
+.drawer h2:focus { outline: none; }
 .drawer__head { display: flex; align-items: center; gap: var(--space-12); }
 .drawer__head > div { flex: 1; min-width: 0; }
 .drawer__head h2 { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
@@ -910,7 +932,9 @@ body:has(.savebar.is-dirty) .toast { bottom: 88px; }
   .people .people__m { display: none; }
   .people th, .people td { padding: 10px 12px; }
   .person__s { display: block; }
-  .drawer { border-left: 0; }
+}
+@media (max-width: 560px) {
+  .drawer { inset: auto 0 0 0; width: 100%; max-height: 92dvh; padding-bottom: calc(var(--space-20) + env(safe-area-inset-bottom)); border: 0; border-top: var(--border-width-100) solid var(--ov-line); border-radius: 20px 20px 0 0; animation: sheet-up 220ms var(--ease-out); }
 }
 
 /* Commute form: the fields, and beside them a summary (sentence, requests against the caps, way back,

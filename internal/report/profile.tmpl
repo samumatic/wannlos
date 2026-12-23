@@ -206,7 +206,7 @@
           <dialog class="dialog dialog--ask" id="delete" role="alertdialog" aria-labelledby="delete-h" aria-describedby="delete-p" closedby="any"{{if index .Errors "delete"}} data-open{{end}}>
             <div><h2 id="delete-h">Delete your account?</h2><p id="delete-p">Everything of yours goes with it. This can't be undone.</p></div>
             <ul class="losses"><li>Commutes <b>{{.Commutes}}</b></li><li>Observed drives <b>{{.Samples}}</b></li><li>API tokens <b>{{len .Tokens}}</b></li></ul>
-            <form method="post" action="profile#delete" class="stack">
+            <form method="post" action="profile" class="stack">
               <input type="hidden" name="action" value="delete">
               <div class="field{{if index .Errors "delete"}} field--error{{end}}">
                 <label for="confirm"><span>Type your user name, <code>{{.Me.Username}}</code>, to confirm</span></label>

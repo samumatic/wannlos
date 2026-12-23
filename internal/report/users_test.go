@@ -174,23 +174,23 @@ func TestUsersAtAGlance(t *testing.T) {
 			t.Fatalf("list lacks %q", want)
 		}
 	}
-	if strings.Contains(body, `<aside class="drawer"`) {
+	if strings.Contains(body, `<dialog class="drawer"`) {
 		t.Fatal("panel open without a pick")
 	}
 
 	// a person's panel; an unknown id shows just the list
-	if _, body := do(t, admin, srv, "GET", "/users?u=2", nil); !strings.Contains(body, `<aside class="drawer"`) || !strings.Contains(body, "never signed in") || !strings.Contains(body, "Delete mira") {
+	if _, body := do(t, admin, srv, "GET", "/users?u=2", nil); !strings.Contains(body, `<dialog class="drawer"`) || !strings.Contains(body, "never signed in") || !strings.Contains(body, "Delete mira") {
 		t.Fatal("panel for mira")
 	}
 	if _, body := do(t, admin, srv, "GET", "/users?u=1", nil); strings.Contains(body, `value="delete"`) {
 		t.Fatal("own account deletable from Users")
 	}
-	if _, body := do(t, admin, srv, "GET", "/users?u=99", nil); strings.Contains(body, `<aside class="drawer"`) {
+	if _, body := do(t, admin, srv, "GET", "/users?u=99", nil); strings.Contains(body, `<dialog class="drawer"`) {
 		t.Fatal("panel for an unknown id")
 	}
 
 	// a failed action reopens the person's panel with the error; success returns to it
-	if code, body := do(t, admin, srv, "POST", "/users", url.Values{"action": {"unlink"}, "id": {"2"}}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Set a password first") || !strings.Contains(body, `<aside class="drawer"`) {
+	if code, body := do(t, admin, srv, "POST", "/users", url.Values{"action": {"unlink"}, "id": {"2"}}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Set a password first") || !strings.Contains(body, `<dialog class="drawer"`) {
 		t.Fatalf("unlink without password: %d", code)
 	}
 	if code, loc := do(t, admin, srv, "POST", "/users", url.Values{"action": {"password"}, "id": {"2"}, "password": {"miras-pass"}}); code != http.StatusSeeOther || !strings.Contains(loc, "u=2") {

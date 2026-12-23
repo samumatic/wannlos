@@ -40,8 +40,8 @@
 
   {{if or .Sel .New}}<a class="drawer-scrim" href="users" aria-label="Close" tabindex="-1"></a>{{end}}
   {{with .Sel}}{{$key := printf "%d" .ID}}
-  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1" data-drawer>
-    <div class="drawer__head"><span class="avatar avatar--l" aria-hidden="true">{{.Initials}}</span><div><h2 id="drawer-title">{{.Name}}</h2><p class="help">Joined {{date .CreatedAt}} · {{.SeenPhrase}}</p></div><a class="btn btn--ghost btn--icon btn--sm" href="users" aria-label="Close" data-drawer-close>{{icon "x"}}</a></div>
+  <dialog class="drawer" open aria-labelledby="drawer-title" data-drawer>
+    <div class="drawer__head"><span class="avatar avatar--l" aria-hidden="true">{{.Initials}}</span><div><h2 id="drawer-title" tabindex="-1" autofocus>{{.Name}}</h2><p class="help">Joined {{date .CreatedAt}} · {{.SeenPhrase}}</p></div><a class="btn btn--ghost btn--icon btn--sm" href="users" aria-label="Close" data-drawer-close>{{icon "x"}}</a></div>
     {{with index $.Errors $key}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.}}</div></div>{{end}}
     <dl class="facts">
       <div><dt>Commutes</dt><dd>{{.Commutes}}{{with .Paused}} <span class="help">({{.}} paused)</span>{{end}}</dd></div>
@@ -81,10 +81,10 @@
           <form method="post" action="users"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="btn btn--danger" name="action" value="delete">Delete account</button></form></div>
       </dialog>
     </div>{{else}}<p class="help drawer__note">To delete your own account, use your <a href="profile">profile</a>.</p>{{end}}
-  </aside>{{end}}
+  </dialog>{{end}}
 
   {{if .New}}
-  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1" data-drawer>
+  <dialog class="drawer" open aria-labelledby="drawer-title" data-drawer>
     <div class="drawer__head"><span class="avatar avatar--l" aria-hidden="true">{{icon "user-plus"}}</span><div><h2 id="drawer-title">Add an account</h2><p class="help">Give the person their user name and password.</p></div><a class="btn btn--ghost btn--icon btn--sm" href="users" aria-label="Close" data-drawer-close>{{icon "x"}}</a></div>
     {{with index .Errors "create"}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.}}</div></div>{{end}}
     <form method="post" action="users" class="stack" id="new">
@@ -100,7 +100,7 @@
         </select></div>
       <div class="drawer__foot"><a class="btn btn--ghost" href="users" data-drawer-close>Cancel</a><button type="submit" class="btn btn--primary">{{icon "user-plus"}} Add account</button></div>
     </form>
-  </aside>{{end}}
+  </dialog>{{end}}
 {{template "bottom" .}}
 <script>
 (function () {
@@ -108,11 +108,16 @@
   document.querySelectorAll('.people tr[data-href]').forEach(function (tr) {
     tr.addEventListener('click', function (e) { if (!e.target.closest('a, button')) location.href = tr.dataset.href; });
   });
-  // The panel closes with Escape; focus starts inside it.
+  // The panel comes open from the server; as a modal it keeps the keyboard inside. Escape or a click
+  // beside it closes it.
   const d = document.querySelector('[data-drawer]');
   if (d) {
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) location.href = 'users'; });
-    if (!d.querySelector('[autofocus]')) d.focus();
+    document.querySelector('.drawer-scrim').remove();
+    d.close();
+    d.showModal();
+    d.addEventListener('close', function () { if (!d.open) location.href = 'users'; });
+    const t = document.querySelector('[data-toast]');
+    if (t) d.append(t); // what is outside a modal can't be read or clicked
   }
 })();
 </script>
