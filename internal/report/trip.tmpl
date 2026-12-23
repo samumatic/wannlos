@@ -15,7 +15,7 @@
     <div class="page-head__acts">
       <a class="btn btn--outline btn--sm" href="trips">{{icon "arrow-back-up"}} All trips</a>
       {{if not .Past}}<a class="btn btn--outline btn--sm" href="trips/{{.T.ID}}/edit">{{icon "pencil"}} Edit</a>{{end}}
-      <form method="post" action="trips/{{.T.ID}}/delete" onsubmit="return confirm('Delete this trip and its forecasts?')"><button class="btn btn--ghost btn--sm" type="submit">{{icon "trash"}} Delete</button></form>
+      <button type="button" class="btn btn--ghost btn--sm btn--ask" commandfor="ask-delete" command="show-modal">{{icon "trash"}} Delete…</button>
     </div>
   </div>
 
@@ -57,6 +57,11 @@
     <div class="card__head"><div><h3 id="checks-h">Checks</h3><p>Each forecast is closer to the day than the last. If the best start moves by 15 min or more, the trip shows “changed”.</p></div></div>
     <ol class="tp-tl">{{range .Checks}}<li{{if .Done}} class="is-done"{{end}}><b>{{.When}}</b><span>{{.What}}</span></li>{{end}}</ol>
   </section>
+<dialog class="dialog dialog--ask" id="ask-delete" role="alertdialog" aria-labelledby="ask-delete-h" aria-describedby="ask-delete-p" closedby="any">
+  <div><h2 id="ask-delete-h">Delete this trip?</h2><p id="ask-delete-p"><b>{{.Heading}}</b> goes with all its forecasts{{if .Past}} and its result{{else}}, and is not checked any more{{end}}. This can't be undone.</p></div>
+  <div class="dialog__foot"><button type="button" class="btn btn--ghost" commandfor="ask-delete" command="close" autofocus>Cancel</button>
+    <form method="post" action="trips/{{.T.ID}}/delete"><button type="submit" class="btn btn--danger">Delete trip</button></form></div>
+</dialog>
 {{template "bottom" .}}
 {{if .Poll}}<script>
 // Keeps the page current without a reload: while a forecast starts or runs it asks every 2 s and

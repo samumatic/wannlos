@@ -70,6 +70,7 @@ type tripsView struct {
 	RefineOver     int    // minutes: only when the starts are further apart than this
 	MaxTrips       int
 	DaysAhead      int
+	Deleted        string // the trip just deleted
 }
 
 // tripsGet shows the user's trips and the form to plan one.
@@ -101,7 +102,7 @@ func (s *Server) renderTrips(w http.ResponseWriter, r *http.Request, code int, f
 	v := tripsView{shell: s.frame(r, "trips"), Refine: collector.TripRefineMax, RefineOver: int(collector.TripRefine / time.Minute),
 		MaxTrips: collector.TripsPerUser, DaysAhead: collector.TripDaysAhead, EveryOpts: collector.TripEvery,
 		MinDay: now.Format("2006-01-02"), MaxDay: now.AddDate(0, 0, collector.TripDaysAhead).Format("2006-01-02"),
-		NoKey: cfg.Validate() != nil, EveryMin: store.TripEveryDefault, Day: now.AddDate(0, 0, 1).Format("2006-01-02"),
+		Deleted: r.URL.Query().Get("deleted"), NoKey: cfg.Validate() != nil, EveryMin: store.TripEveryDefault, Day: now.AddDate(0, 0, 1).Format("2006-01-02"),
 		From: "09:00", To: "12:00", Origin: newAddr("origin", "Start", "", ""), Dest: newAddr("dest", "Destination", "", "")}
 	if form != nil {
 		v.EditID, v.Name, v.Origin, v.Dest, v.Errors = form.EditID, form.Name, form.Origin, form.Dest, form.Errors
@@ -496,7 +497,11 @@ func (s *Server) placeDelete(w http.ResponseWriter, r *http.Request) {
 // tripDelete removes one of the user's trips.
 func (s *Server) tripDelete(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err := s.Store.DeleteTrip(r.Context(), uid(r), id); err != nil {
+	t, err := s.Store.TripOf(r.Context(), uid(r), id)
+	if err == nil {
+		err = s.Store.DeleteTrip(r.Context(), uid(r), id)
+	}
+	if err != nil {
 		if errors.Is(err, store.ErrNoTrip) {
 			http.NotFound(w, r)
 			return
@@ -504,7 +509,7 @@ func (s *Server) tripDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "deleting failed", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "../../trips", http.StatusSeeOther)
+	http.Redirect(w, r, "../../trips?"+url.Values{"deleted": {t.Name}}.Encode(), http.StatusSeeOther)
 }
 
 // ---- one trip ----

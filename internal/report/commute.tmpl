@@ -27,7 +27,6 @@
   {{if .Errors}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div><b>Not saved.</b>Fix the fields marked below.</div></div>{{end}}
 
   {{if .FromSetup}}<div class="alert alert--info" role="status">{{icon "info-circle"}}<div><b>Last setup step.</b>Search for start and destination, pick a suggestion each, check the window, then save.</div></div>{{end}}
-  {{if not .IsNew}}<form method="post" action="commute-delete" id="commute-delete" hidden data-confirm="Delete {{.Name}} and all its samples? This can't be undone."><input type="hidden" name="id" value="{{.ID}}"></form>{{end}}
   <form method="post" action="commute" autocomplete="off" class="cform" id="commute-form"
         data-step="{{.StepMin}}" data-predict="{{.Summary.PredictAt}}" data-provider="{{.Provider}}">
     <input type="hidden" name="id" value="{{.ID}}">
@@ -143,7 +142,7 @@
       <div class="cform__sec cform__save">
         <button type="submit" class="btn btn--primary">{{if .IsNew}}{{icon "plus"}} Add commute{{else}}{{icon "check"}} Save commute{{end}}</button>
         <a class="btn btn--ghost btn--sm" href="{{if .IsNew}}./{{else}}c/{{.ID}}{{end}}">Cancel</a>
-        {{if not .IsNew}}<button type="submit" form="commute-delete" class="btn btn--ghost btn--sm cform__del">{{icon "trash"}} Delete this commute…</button>{{end}}
+        {{if not .IsNew}}<button type="button" commandfor="ask-delete" command="show-modal" class="btn btn--ghost btn--sm cform__del">{{icon "trash"}} Delete this commute…</button>{{end}}
       </div>
     </aside>
 
@@ -154,8 +153,9 @@
       </span>
     </div>
     </div>
-    {{if not .IsNew}}<p class="cform__bardel"><button type="submit" form="commute-delete" class="btn btn--ghost btn--sm cform__del">{{icon "trash"}} Delete this commute…</button></p>{{end}}
+    {{if not .IsNew}}<p class="cform__bardel"><button type="button" commandfor="ask-delete" command="show-modal" class="btn btn--ghost btn--sm cform__del">{{icon "trash"}} Delete this commute…</button></p>{{end}}
   </form>
+{{with .Ask}}{{template "ask-commute" .}}{{end}}
 {{template "bottom" .}}
 <script>
 (function () {

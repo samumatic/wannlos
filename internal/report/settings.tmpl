@@ -11,7 +11,7 @@
     <p>For the whole app and everyone on it. Your own name and API tokens are on <a href="profile">your profile</a>.</p>
   </div>
 
-  {{if .Saved}}<div class="toast" role="status" data-toast{{if .Notes}} data-sticky{{end}}>{{icon "circle-check"}}<div><b>Saved.</b>{{range .Notes}}{{.}}<br>{{end}}</div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
+  {{if .Saved}}<div class="toast" role="status" data-toast{{if .Notes}} data-sticky{{end}}>{{icon "circle-check"}}<div><b>Settings saved</b>{{range .Notes}}<p>{{.}}</p>{{end}}</div><button type="button" class="btn btn--ghost btn--icon btn--sm" data-toast-close aria-label="Dismiss">{{icon "x"}}</button></div>{{end}}
   {{if .Errors}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div><b>Not saved.</b>Fix the fields marked below.{{with index .Errors "form"}}<br>{{.}}{{end}}</div></div>{{end}}
 
   {{$st := .Status}}
@@ -259,18 +259,6 @@
   const tzl = document.getElementById('tz-list');
   try { if (tzl && Intl.supportedValuesOf) Intl.supportedValuesOf('timeZone').forEach(function (z) { tzl.appendChild(new Option(z)); }); } catch (e) {}
 
-  // Saved notice floats over the page, so nothing moves. It fades on its own unless it carries notes.
-  const toast = document.querySelector('[data-toast]');
-  if (toast) {
-    const hide = function () { toast.classList.add('is-leaving'); setTimeout(function () { toast.remove(); }, 200); };
-    toast.querySelector('[data-toast-close]').addEventListener('click', hide);
-    // It waits while the pointer or focus is on it.
-    let timer = null, held = false;
-    const arm = function () { clearTimeout(timer); if (!held && !toast.hasAttribute('data-sticky')) timer = setTimeout(hide, 4000); };
-    ['pointerenter', 'focusin'].forEach(function (ev) { toast.addEventListener(ev, function () { held = true; clearTimeout(timer); }); });
-    ['pointerleave', 'focusout'].forEach(function (ev) { toast.addEventListener(ev, function () { held = false; arm(); }); });
-    arm();
-  }
 })();
 </script>
 </body>

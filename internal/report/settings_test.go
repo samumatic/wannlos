@@ -163,7 +163,7 @@ func TestSettingsSaveAndReload(t *testing.T) {
 	register(t, c, srv)
 	before := live.Get()
 	code, body := do(t, c, srv, "POST", "/settings", baseForm())
-	if code != 200 || !strings.Contains(body, "Saved.") || !strings.Contains(body, "Next: add a commute") {
+	if code != 200 || !strings.Contains(body, "Settings saved") || !strings.Contains(body, "Next: add a commute") {
 		t.Fatalf("save: %d %s", code, body)
 	}
 	cfg := live.Get()

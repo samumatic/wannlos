@@ -268,6 +268,7 @@ type flash struct {
 	Saved, New bool
 	Notes      []string
 	Deleted    string
+	Sampling   string // "off" or "on": just paused or resumed
 }
 
 type pageData struct {
@@ -295,6 +296,7 @@ type pageData struct {
 	Works         string // the roadworks on the shown trip: "3 active now, 5 planned"
 	RouteKey      int64  // the route's id in the roadworks filter
 	Flash         flash
+	Ask           *deleteAsk // the shown commute's delete dialog, signed in only
 }
 
 // path is the link to the page shown: the commute's or Today.
@@ -538,7 +540,12 @@ func (s *Server) commuteReport(w http.ResponseWriter, r *http.Request) {
 		*h = template.HTML(strings.ReplaceAll(string(*h), `url(#`, `url(`+template.HTMLEscapeString(here)+`#`))
 	}
 	data.Works = s.routeWorks(ctx, id, time.Now())
-	data.Flash = flash{Saved: q.Get("saved") != "", New: q.Get("new") != "", Notes: q["note"], Deleted: q.Get("deleted")}
+	data.Flash = flash{Saved: q.Get("saved") != "", New: q.Get("new") != "", Notes: q["note"], Deleted: q.Get("deleted"), Sampling: q.Get("sampling")}
+	if signedIn {
+		if c, err := s.Store.CommuteOf(ctx, uid(r), id); err == nil {
+			data.Ask = s.askDelete(ctx, c, commutes)
+		}
+	}
 	render(w, page, http.StatusOK, data)
 }
 
