@@ -208,6 +208,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /commutes", http.RedirectHandler("/", http.StatusMovedPermanently)) // retired: the list is the sidebar
 	mux.Handle("GET /trips", s.member(http.HandlerFunc(s.tripsGet)))
 	mux.Handle("POST /trips", s.member(http.HandlerFunc(s.tripsPost)))
+	mux.Handle("GET /trips/holidays", s.member(http.HandlerFunc(s.tripHolidaysJSON)))
 	mux.Handle("GET /trips/{id}", s.member(http.HandlerFunc(s.tripGet)))
 	mux.Handle("GET /trips/{id}/state", s.member(http.HandlerFunc(s.tripStateGet)))
 	mux.Handle("GET /trips/{id}/edit", s.member(http.HandlerFunc(s.tripEditGet)))

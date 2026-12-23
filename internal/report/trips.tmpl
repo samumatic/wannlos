@@ -32,6 +32,7 @@
       <div class="field{{if index .Errors "day"}} field--error{{end}}">
         <label for="tp-day">{{icon "calendar-stats"}} Day</label>
         <input type="date" id="tp-day" name="day" value="{{.Day}}" min="{{.MinDay}}" max="{{.MaxDay}}" required>
+        <button type="button" class="input daybtn" id="tp-day-btn" popovertarget="daypick" aria-haspopup="dialog" style="anchor-name: --day" hidden></button>
         {{with index .Errors "day"}}<p class="err">{{.}}</p>{{end}}
       </div>
       <div class="field{{if index .Errors "window"}} field--error{{end}}">
@@ -62,6 +63,11 @@
   <div class="tp-list">{{range .Done}}{{template "triprow" .}}{{end}}</div>
   {{end}}
   {{end}}
+<div class="popup popup--form popup--cal" id="daypick" popover role="dialog" aria-label="Day" style="position-anchor: --day">
+  <div class="cal__head"><button type="button" class="btn btn--ghost btn--icon btn--sm" data-step="-1" aria-label="Previous month">{{icon "chevron-left"}}</button><h2 aria-live="polite"></h2><button type="button" class="btn btn--ghost btn--icon btn--sm" data-step="1" aria-label="Next month">{{icon "chevron-right"}}</button></div>
+  <div class="cal" role="grid"></div>
+  <p class="help cal__note"></p>
+</div>
 <div class="popup popup--form" id="fav" popover role="dialog" aria-labelledby="fav-h" style="position-anchor: --fav">
   <h2 id="fav-h">Save this place</h2>
   <form class="stack">
@@ -97,6 +103,79 @@
   [from, to, day].forEach(function (el) { el.addEventListener('input', cost); });
   form.querySelectorAll('input[name=every]').forEach(function (el) { el.addEventListener('change', cost); });
   cost();
+  // The day: a button showing "Sun 27 Dec" opens a month with public holidays marked. The browser's
+  // own date field, which follows the browser's language, stays as the form's value and for browsers
+  // without popovers.
+  (function () {
+    var btn = document.getElementById('tp-day-btn'), cal = document.getElementById('daypick');
+    if (!('showPopover' in cal)) return;
+    var grid = cal.querySelector('.cal'), title = cal.querySelector('h2'), note = cal.querySelector('.cal__note'), steps = cal.querySelectorAll('[data-step]');
+    var hol = {{.Holidays}} || {}, ends = '', min = day.min, max = day.max, at = '';
+    var WD = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    var MO = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    function date(iso) { return new Date(iso + 'T00:00:00Z'); }
+    function iso(d) { return d.toISOString().slice(0, 10); }
+    function add(s, n) { var d = date(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); }
+    function wd(d) { return (d.getUTCDay() + 6) % 7; }
+    function clamp(s) { return s < min ? min : s > max ? max : s; }
+    function month(s, n) { // same day n months on, or that month's last
+      var d = date(s), last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n + 1, 0));
+      last.setUTCDate(Math.min(d.getUTCDate(), last.getUTCDate())); return clamp(iso(last));
+    }
+    function label() {
+      var d = date(day.value);
+      btn.textContent = isNaN(d) ? 'Pick a day' : WD[wd(d)].slice(0, 3) + ' ' + d.getUTCDate() + ' ' + MO[d.getUTCMonth()].slice(0, 3) + (day.value.slice(0, 4) !== min.slice(0, 4) ? ' ' + day.value.slice(0, 4) : '');
+      btn.setAttribute('aria-label', 'Day: ' + btn.textContent);
+    }
+    function el(tag, role, text) { var e = document.createElement(tag); if (role) e.setAttribute('role', role); if (text) e.textContent = text; return e; }
+    function draw(focus) {
+      var d = date(at), m = at.slice(0, 7), first = date(m + '-01'), s = add(m + '-01', -wd(first)), names = [];
+      title.textContent = MO[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+      steps[0].disabled = m <= min.slice(0, 7); steps[1].disabled = m >= max.slice(0, 7);
+      grid.textContent = '';
+      var head = el('div', 'row'); WD.forEach(function (n) { var h = el('span', 'columnheader', n.slice(0, 2)); h.setAttribute('aria-label', n); head.append(h); }); grid.append(head);
+      do {
+        var row = el('div', 'row');
+        for (var i = 0; i < 7; i++, s = add(s, 1)) {
+          var x = date(s), b = el('button', 'gridcell', String(x.getUTCDate()));
+          b.type = 'button'; b.dataset.day = s; b.tabIndex = s === at ? 0 : -1;
+          b.disabled = s < min || s > max;
+          b.setAttribute('aria-selected', s === day.value ? 'true' : 'false');
+          b.setAttribute('aria-label', WD[i] + ' ' + x.getUTCDate() + ' ' + MO[x.getUTCMonth()] + (hol[s] ? ', ' + hol[s] + ', public holiday' : ''));
+          if (s.slice(0, 7) !== m) b.className = 'is-other';
+          if (hol[s]) { b.classList.add('is-holiday'); b.title = hol[s]; names.push(x.getUTCDate() + ' ' + MO[x.getUTCMonth()].slice(0, 3) + ' ' + hol[s]); }
+          row.append(b);
+        }
+        grid.append(row);
+      } while (s.slice(0, 7) === m);
+      note.textContent = names.join(' · '); note.hidden = !names.length;
+      if (focus) grid.querySelector('[tabindex="0"]').focus();
+    }
+    cal.addEventListener('beforetoggle', function (e) {
+      if (e.newState !== 'open') return;
+      at = clamp(day.value || min); draw();
+      var o = boxes.origin.coords.value, t = boxes.dest.coords.value;
+      if (o + '|' + t === ends) return;
+      fetch('trips/holidays?' + new URLSearchParams({ origin: o, dest: t }), { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (h) { if (h) { hol = h; ends = o + '|' + t; draw(grid.contains(document.activeElement)); } }).catch(function () {}); // keeps the marks it has
+    });
+    cal.addEventListener('toggle', function (e) { if (e.newState === 'open') grid.querySelector('[tabindex="0"]').focus(); });
+    steps.forEach(function (b) { b.addEventListener('click', function () { at = month(at, +b.dataset.step); draw(); }); });
+    grid.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-day]'); if (!b || b.disabled) return;
+      day.value = b.dataset.day; label(); cost(); cal.hidePopover(); btn.focus();
+    });
+    grid.addEventListener('keydown', function (e) {
+      var w = wd(date(at)), k = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -w, End: 6 - w }[e.key];
+      if (k !== undefined) at = clamp(add(at, k)); else if (e.key === 'PageUp') at = month(at, -1); else if (e.key === 'PageDown') at = month(at, 1); else return;
+      e.preventDefault(); draw(true);
+    });
+    ends = boxes.origin.coords.value + '|' + boxes.dest.coords.value;
+    if (day.getAttribute('aria-describedby')) btn.setAttribute('aria-describedby', day.getAttribute('aria-describedby'));
+    document.querySelector('label[for=tp-day]').htmlFor = btn.id;
+    day.hidden = true; btn.hidden = false; label();
+    addEventListener('pageshow', label);
+  })();
   // The star next to a picked place saves it as a favourite (managed on the Profile page).
   var pop = document.getElementById('fav'), favForm = pop.querySelector('form'), favName = favForm.elements.fav_name;
   var favErr = pop.querySelector('.err'), favAddr = pop.querySelector('[data-addr]'), none = pop.querySelector('[data-none]'), cur = null;
