@@ -25,7 +25,7 @@ func TestCommuteFlow(t *testing.T) {
 	anon := client(t)
 	c := client(t)
 	register(t, c, srv)
-	if code, loc := do(t, anon, srv, "GET", "/c/1", nil); code != http.StatusSeeOther || loc != "/login" {
+	if code, loc := do(t, anon, srv, "GET", "/c/1", nil); code != http.StatusSeeOther || loc != "/login?next=%2Fc%2F1" {
 		t.Fatalf("anon report: %d %s", code, loc)
 	}
 	if code, loc := do(t, c, srv, "GET", "/commutes", nil); code != http.StatusMovedPermanently || loc != "/" {

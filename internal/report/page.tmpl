@@ -49,6 +49,13 @@
   <div class="alert alert--warning" role="status">{{icon "alert-triangle"}}<div><b>This commute is not sampled</b>{{.Paused}}.{{if $.SignedIn}} <a href="commute?id={{.ID}}">Edit the commute</a>.{{end}}</div></div>
   {{end}}{{end}}{{end}}
 
+  {{with .Trips}}
+  <section class="soon" aria-labelledby="soon-h">
+    <div class="toolbar"><h2 class="section-title" id="soon-h">Trips coming up</h2></div>
+    <div class="tp-list">{{range .}}{{template "triprow" .}}{{end}}</div>
+  </section>
+  {{end}}
+
   {{if .C}}{{with .C}}
   {{with .Next}}
   <section class="card next" aria-label="Next trip">
@@ -64,6 +71,7 @@
       {{else}}
       <p class="next__sub">About <b>{{.Rec.MedianFmt}}</b> on the road, {{.Rec.SavedFmt}} less than leaving at {{.Rec.WorstSlot}}</p>
       {{end}}
+      {{with $.C.Live}}<p class="next__live">{{template "live" .}}</p>{{end}}
     </div>
     <dl class="next__facts">
       {{with .Safer}}<div><dt>Can't be late?</dt><dd>Leave <b>{{.Slot}}</b>, on time {{.Pct}}% of trips</dd></div>{{end}}
@@ -74,7 +82,7 @@
     </dl>
   </section>
   {{else}}
-  <section class="card" aria-label="Next trip"><div class="next--empty"><span class="stat__icon">{{icon "clock"}}</span><p><b>No recommendation yet.</b> {{if $.Samples}}The time to leave appears after the first drives in this window.{{else}}Nothing sampled in this window so far: the time to leave, drive times and trends appear after the first drives.{{end}}</p></div></section>
+  <section class="card" aria-label="Next trip"><div class="next--empty"><span class="stat__icon">{{icon "clock"}}</span><p><b>No recommendation yet.</b> {{if $.Samples}}The time to leave appears after the first drives in this window.{{else}}{{with .Starts}}{{template "starts" .}} The time to leave, drive times and trends follow from there.{{else}}Nothing sampled in this window so far: the time to leave, drive times and trends appear after the first drives.{{end}}{{end}}</p></div></section>
   <a class="card linkcard" href="roadworks{{if gt $.Routes 1}}?route={{$.RouteKey}}{{end}}">
     <span class="stat__icon">{{icon "barrier-block"}}</span>
     <span class="linkcard__text"><b>Roadworks on this trip</b><span class="help">{{$.Works}}</span></span>
@@ -216,9 +224,10 @@
       <div class="cmcard__head"><h3>{{.Name}}</h3>{{if and .Paused (not $.NoKey)}}<span class="badge badge--warning">{{.Paused}}</span>{{end}}</div>
       <p class="help">{{with .Route}}{{.}} · {{end}}{{.Times}}</p>
       {{with .Next}}<div class="cmcard__lead"><span class="help">{{if .Rec.ArrivalLimit}}Leave by{{else}}Best time to leave{{end}} · {{.When}}</span>
-        <span class="cmcard__time">{{.Rec.Slot}}</span>
+        <span class="cmcard__when"><span class="cmcard__time">{{.Rec.Slot}}</span>{{with .LeaveAt}} <span class="next__in" data-leave-at="{{.}}" hidden></span>{{end}}</span>
         <span class="help">{{if .Rec.ArrivalLimit}}on time {{.Rec.Pct}}% of {{.Rec.Day}}s{{else}}{{.Rec.MedianFmt}} on the road{{end}}{{with .From}} · {{.}}'s pick{{end}}</span></div>
-      {{else}}<div class="cmcard__lead"><span class="help">Next trip</span><span class="cmcard__time cmcard__time--none">–</span><span class="help">No recommendation yet</span></div>{{end}}
+      {{else}}<div class="cmcard__lead"><span class="help">Next trip</span><span class="cmcard__time cmcard__time--none">–</span><span class="help">{{if .N}}No recommendation yet{{else}}{{with .Starts}}{{template "starts" .}}{{else}}No recommendation yet{{end}}{{end}}</span></div>{{end}}
+      {{with .Live}}<p class="cmcard__live">{{template "live" .}}</p>{{end}}
       <dl class="cmcard__facts">
         <div><dt>Best</dt><dd>{{with .Best}}<b>{{.Slot}}</b> {{.Day}} · {{.MedianFmt}}{{else}}<span class="subtle">not enough data</span>{{end}}</dd></div>
         <div><dt>Typical drive</dt><dd>{{if .N}}{{.TypicalFmt}} <span class="subtle">· {{.N}} drives</span>{{else}}<span class="subtle">–</span>{{end}}</dd></div>

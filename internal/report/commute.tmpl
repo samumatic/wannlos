@@ -272,6 +272,13 @@
     if (!s || /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(s)) return '';
     return s.split(',')[0];
   }
+  // mirrors townOf in commute_form.go: a commute without a name is called after the destination's town
+  function town() {
+    const parts = $('input[name=dest_label]').value.split(',').map(s => s.trim());
+    for (const p of parts) { const m = /^\d{4,5}\s+(\D+)$/.exec(p); if (m) return m[1]; }
+    return parts.length === 1 && !/\d/.test(parts[0]) ? parts[0] : '';
+  }
+  const nameBox = $('#name'), nameHint = nameBox.placeholder;
   function strip(t) {
     const box = document.querySelector('[data-strip]');
     if (!box || t.from === null || t.to === null || t.to < t.from) return;
@@ -304,6 +311,8 @@
       sent.innerHTML = t + '.';
     }
     strip(shared);
+    const to = town();
+    nameBox.placeholder = to ? 'To ' + to : nameHint; nameBox.required = !to;
     const set = (sel, v) => { const e = document.querySelector(sel); if (e) e.textContent = v; };
     set('[data-deps]', deps); set('[data-calls]', '≈ ' + calls);
     set('[data-bar]', deps + ' departures · ≈ ' + calls + ' requests');

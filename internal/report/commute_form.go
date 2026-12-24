@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -143,6 +144,24 @@ func placeLabel(a addrView) string {
 		s = s[:i]
 	}
 	return s
+}
+
+var postcodeTown = regexp.MustCompile(`^\d{4,5}\s+(\D+)$`)
+
+// townOf is the town in an address label ("Some Street 5, 12345 Town" is "Town"), which names a
+// commute left without a name; "" when the label doesn't show one. Only the town, never the street:
+// names appear on the public report. The form's script does the same.
+func townOf(label string) string {
+	parts := strings.Split(label, ",")
+	for _, p := range parts {
+		if m := postcodeTown.FindStringSubmatch(strings.TrimSpace(p)); m != nil {
+			return m[1]
+		}
+	}
+	if s := strings.TrimSpace(label); len(parts) == 1 && !strings.ContainsAny(s, "0123456789") {
+		return s
+	}
+	return ""
 }
 
 func sentence(v *commuteForm, c store.Commute) string {

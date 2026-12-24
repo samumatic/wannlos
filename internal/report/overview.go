@@ -3,10 +3,12 @@ package report
 import (
 	"context"
 	"html/template"
+	"log/slog"
 	"sort"
 	"strconv"
 	"time"
 
+	"github.com/samumatic/wannlos/internal/config"
 	"github.com/samumatic/wannlos/internal/store"
 )
 
@@ -20,8 +22,9 @@ type overviewCard struct {
 	N          int
 	Typical    float64 // median observed drive, minutes
 	Best       *Recommendation
-	Leave      string    // when to leave today (the pick, else the window's start); "" without a trip today
 	Next       *nextView // when to leave on the commute's next trip, the card's lead number
+	Live       *liveNow  // the drive at the moment, while the window is sampled
+	Starts     string    // without drives: when the first is timed (see firstDrive)
 	Spark      template.HTML
 	WeekSavedM float64 // minutes a week saved against each day's worst slot
 }
@@ -47,6 +50,7 @@ func fmtHours(m float64) string {
 // overview fills the Today page: one card per commute and totals.
 func (s *Server) overview(ctx context.Context, d *pageData, commutes []store.Commute, prov string, signedIn bool) error {
 	cfg := s.Live.Get()
+	now := s.now().In(cfg.Location)
 	for _, cm := range commutes {
 		obs, err := s.Store.Points(ctx, cm, prov, "observed")
 		if err != nil {
@@ -84,11 +88,55 @@ func (s *Server) overview(ctx context.Context, d *pageData, commutes []store.Com
 			}
 			c.WeekSavedM += r.Worst - r.Median
 		}
-		c.Next = newNext(cm, recs, nil, time.Now().In(cfg.Location))
+		c.Next = newNext(cm, recs, nil, now)
+		c.Live = newLive(cm, obs, cfg.Step, now)
+		if c.N == 0 {
+			c.Starts = firstDrive(cfg, cm, now)
+		}
 		d.Samples += c.N
-		d.noteDrives(obs, time.Now().In(cfg.Location))
+		d.noteDrives(obs, now)
 		d.Totals.Saved += c.WeekSavedM // paused commutes count too: their data is still shown
 		d.All = append(d.All, c)
 	}
+	// what is next comes first; commutes without a pick keep their order at the end
+	sort.SliceStable(d.All, func(i, j int) bool {
+		a, b := d.All[i].Next, d.All[j].Next
+		if a == nil || b == nil {
+			return a != nil
+		}
+		return a.At.Before(b.At)
+	})
 	return nil
+}
+
+// firstDrive says when a commute without drives is timed next: "today at 15:30", or "now" while its
+// window is open; "" when it isn't sampled.
+func firstDrive(cfg *config.Config, cm store.Commute, now time.Time) string {
+	if cfg.Validate() != nil || pausedReason(cfg, cm) != "" {
+		return ""
+	}
+	if n := nextSampling([]store.Commute{cm}, now); n != nil {
+		return n.When
+	}
+	return ""
+}
+
+// soonTrips are the user's one-off trips of today and the next two days, for the first page.
+func (s *Server) soonTrips(ctx context.Context, uid int64) []tripRow {
+	loc := s.Live.Get().Location
+	now := s.now().In(loc)
+	trips, err := s.Store.TripsOf(ctx, uid)
+	if err != nil {
+		slog.Error("trips coming up", "err", err)
+		return nil
+	}
+	var out []tripRow
+	for _, t := range trips {
+		day := t.Date(loc)
+		if n := daysAhead(day, now); n < 0 || n > 2 || t.Window.To.On(day, loc).Before(now) {
+			continue
+		}
+		out = append(out, s.tripRow(ctx, loc, t, now))
+	}
+	return out
 }

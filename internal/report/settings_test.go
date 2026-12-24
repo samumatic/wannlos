@@ -126,7 +126,7 @@ func TestAccountFlow(t *testing.T) {
 	if code, loc := do(t, other, srv, "POST", "/register", url.Values{"username": {"x"}, "password": {"12345678"}, "password2": {"12345678"}}); code != http.StatusSeeOther || loc != "/login" {
 		t.Fatalf("second register: %d %s", code, loc)
 	}
-	if code, loc := do(t, other, srv, "GET", "/settings", nil); code != http.StatusSeeOther || loc != "/login" {
+	if code, loc := do(t, other, srv, "GET", "/settings", nil); code != http.StatusSeeOther || loc != "/login?next=%2Fsettings" {
 		t.Fatalf("other client: %d %s", code, loc)
 	}
 	if code, _ := do(t, other, srv, "POST", "/login", url.Values{"username": {"admin"}, "password": {"wrong one"}}); code != http.StatusUnauthorized {

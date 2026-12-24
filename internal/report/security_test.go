@@ -65,7 +65,7 @@ func TestPasswordChangeSignsOutElsewhere(t *testing.T) {
 	if code, _ := do(t, here, srv, "GET", "/profile", nil); code != 200 {
 		t.Errorf("the device that changed it: %d", code)
 	}
-	if code, loc := do(t, there, srv, "GET", "/profile", nil); code != http.StatusSeeOther || loc != "/login" {
+	if code, loc := do(t, there, srv, "GET", "/profile", nil); code != http.StatusSeeOther || loc != "/login?next=%2Fprofile" {
 		t.Errorf("second device after: %d %s", code, loc)
 	}
 	if resp := signInAs(t, there, srv.URL, "admin", "battery staple", nil); resp.StatusCode != http.StatusSeeOther {

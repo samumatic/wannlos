@@ -235,11 +235,6 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 	if next.Place = f("place"); len([]rune(next.Place)) > 40 {
 		errs["place"] = "Keep the place name under 40 characters."
 	}
-	if next.Name == "" {
-		errs["name"] = "Give the commute a name, e.g. To work or Football."
-	} else if len([]rune(next.Name)) > 60 {
-		errs["name"] = "Keep the name under 60 characters."
-	}
 	var err error
 	if next.Weekdays, err = slots.ParseWeekdays(strings.Join(r.PostForm["weekday"], ",")); err != nil || len(r.PostForm["weekday"]) == 0 {
 		errs["weekdays"] = "Pick at least one day."
@@ -316,6 +311,14 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 	}
 	if errs["origin"] == "" && errs["dest"] == "" && next.Origin == next.Destination {
 		errs["dest"] = "Start and destination are the same place."
+	}
+	if town := townOf(next.DestinationLabel); next.Name == "" && errs["dest"] == "" && town != "" {
+		next.Name = "To " + town
+	}
+	if next.Name == "" {
+		errs["name"] = "Give the commute a name, e.g. To work or Football."
+	} else if len([]rune(next.Name)) > 60 {
+		errs["name"] = "Keep the name under 60 characters."
 	}
 
 	if len(errs) > 0 {

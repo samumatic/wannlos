@@ -14,7 +14,8 @@
     </div>
     <div class="page-head__acts">
       <a class="btn btn--outline btn--sm" href="trips">{{icon "arrow-back-up"}} All trips</a>
-      {{if not .Past}}<a class="btn btn--outline btn--sm" href="trips/{{.T.ID}}/edit">{{icon "pencil"}} Edit</a>{{end}}
+      {{if not .Past}}<a class="btn btn--outline btn--sm" href="trips/{{.T.ID}}/edit">{{icon "pencil"}} Edit</a>{{else}}<a class="btn btn--outline btn--sm" href="trips?like={{.T.ID}}">{{icon "plus"}} Plan again</a>{{end}}
+      <a class="btn btn--outline btn--sm" href="trips?like={{.T.ID}}&amp;back">{{icon "arrows-up-down"}} Way back</a>
       <button type="button" class="btn btn--ghost btn--sm btn--ask" commandfor="ask-delete" command="show-modal">{{icon "trash"}} Delete…</button>
     </div>
   </div>

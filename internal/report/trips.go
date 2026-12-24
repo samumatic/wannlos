@@ -74,9 +74,37 @@ type tripsView struct {
 	Deleted        string // the trip just deleted
 }
 
-// tripsGet shows the user's trips and the form to plan one.
+// tripsGet shows the user's trips and the form to plan one; ?like=ID fills it from an earlier trip,
+// with &back for the way back.
 func (s *Server) tripsGet(w http.ResponseWriter, r *http.Request) {
-	s.renderTrips(w, r, http.StatusOK, nil)
+	var form *tripsView
+	if id, err := strconv.ParseInt(r.URL.Query().Get("like"), 10, 64); err == nil {
+		if t, err := s.Store.TripOf(r.Context(), uid(r), id); err == nil {
+			form = tripLike(t, r.URL.Query().Has("back"), s.now().In(s.Live.Get().Location))
+		}
+	}
+	s.renderTrips(w, r, http.StatusOK, form)
+}
+
+// tripLike is the form for a new trip like t: the same places, window and interval on the next such
+// weekday. The way back swaps the places and stays on t's day while that is still ahead.
+func tripLike(t store.Trip, back bool, now time.Time) *tripsView {
+	f := &tripsView{Name: t.Name, From: t.Window.From.String(), To: t.Window.To.String(), EveryMin: int(t.Every() / time.Minute),
+		Origin: newAddr("origin", "Start", t.Origin, t.OriginLabel), Dest: newAddr("dest", "Destination", t.Destination, t.DestinationLabel)}
+	if back || f.Name == tripRoute(store.Trip{OriginLabel: placeLabel(f.Origin), DestinationLabel: placeLabel(f.Dest)}) {
+		f.Name = "" // named after its places
+	}
+	day := t.Date(now.Location())
+	if back {
+		f.Origin, f.Dest = newAddr("origin", "Start", t.Destination, t.DestinationLabel), newAddr("dest", "Destination", t.Origin, t.OriginLabel)
+		if daysAhead(day, now) < 0 {
+			day = now.AddDate(0, 0, 1)
+		}
+	} else {
+		day = now.AddDate(0, 0, 1+(int(day.Weekday()-now.Weekday())+6)%7)
+	}
+	f.Day = day.Format("2006-01-02")
+	return f
 }
 
 // tripEditGet shows the form filled with one of the user's trips.
@@ -288,7 +316,7 @@ func nextCheck(cfg *config.Config, t store.Trip, now time.Time) string {
 			if ch.At.After(now) {
 				return checkWhen(ch.At, now)
 			}
-			return "live, every 30 min"
+			return "live, every " + fmtMin(t.Every().Minutes())
 		}
 	}
 	return ""
@@ -686,7 +714,7 @@ func (s *Server) tripGet(w http.ResponseWriter, r *http.Request) {
 	case v.Progress.Phase != "":
 		v.Poll = 2 // a forecast is starting or running: show its progress
 	case v.Waiting || t.Day == now.Format("2006-01-02"):
-		v.Poll = 10 // the first forecast lands within a minute; live checks come every 30 min
+		v.Poll = 10 // the first forecast lands within a minute; live checks come at the trip's interval
 	default:
 		v.Poll = 60
 	}
