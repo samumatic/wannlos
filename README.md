@@ -38,7 +38,7 @@
 
 Everything you enter stays in the SQLite file on the `/data` volume. To back it up, stop the container and copy the volume. Before an update changes the database, Wannlos puts a copy next to it (`wannlos-before-upgrade-….db`).
 
-`latest` is the newest release. `edge` is the current state of `main`.
+`latest` is the newest release. `dev` is the current state of `main`.
 
 **Trips** are for a drive you make once, like a Sunday trip home or a holiday. Pick any start and destination (your favourite places, like Home or Work, and your commutes' places come first), a day from today up to 60 days ahead, a window to leave in and how often to check (every 5 to 60 minutes). It is forecast when you plan it, again the day before and on the day, then checked live at that interval. The trip page updates by itself, and a trip can be edited. Each check uses only the requests your commutes leave free that day.
 
