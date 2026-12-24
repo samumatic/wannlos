@@ -7,7 +7,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# The version the app shows: a release (1.0.0) or the build of a commit (edge-1a2b3c4).
+# The version the app shows: a release (1.0.0) or the build of a commit (dev-1a2b3c4).
 ARG VERSION=dev
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
