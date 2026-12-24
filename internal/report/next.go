@@ -38,10 +38,14 @@ func (n nextView) Safer() *OnTime {
 	return nil
 }
 
+// lookAhead is how many days ahead the next trip is searched. A weekly commute can lose several weeks
+// in a row to public holidays, like the Fridays around Christmas and New Year.
+const lookAhead = 28
+
 // nextDay is the day of commute cm's next trip: today until today's window has ended, else the next
 // day it runs.
 func nextDay(cm store.Commute, now time.Time) (time.Time, bool) {
-	for i := 0; i < 8; i++ {
+	for i := 0; i <= lookAhead; i++ {
 		d := now.AddDate(0, 0, i)
 		if !cm.Runs(d) {
 			continue

@@ -10,7 +10,7 @@
     {{if .Rail}}
     <aside class="rail">
       <div class="rail__brand">{{template "brand"}}<b>Wannlos</b></div>
-      <p class="rail__lead">Set up this Commute instance. You become its admin.</p>
+      <p class="rail__lead">Set up Wannlos. You become its admin.</p>
       {{template "rail-steps" .Rail}}
       <p class="rail__foot">{{icon "clock"}} About two minutes. Everything can be changed later in Settings.</p>
     </aside>
@@ -38,10 +38,11 @@
       </div>
       {{if .Error}}<div class="alert alert--danger" role="alert">{{icon "alert-triangle"}}<div>{{.Error}}</div></div>{{end}}
       {{if .OIDC}}
-      <a class="btn btn--primary btn--block" href="auth/oidc/login">{{icon "shield-lock"}} Continue with {{.OIDC}}</a>
+      <a class="btn btn--primary btn--block" href="auth/oidc/login{{with .Next}}?next={{.}}{{end}}">{{icon "shield-lock"}} Continue with {{.OIDC}}</a>
       <div class="divider">or with user name and password</div>
       {{end}}
       <form method="post" action="{{if .Register}}register{{else}}login{{end}}" novalidate>
+        {{with .Next}}<input type="hidden" name="next" value="{{.}}">{{end}}
         {{if .Register}}
         {{if .First}}<input type="hidden" name="tz" id="tz">{{end}}
         <script>try { var tz = document.getElementById('tz'); if (tz) tz.value = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}</script>
@@ -53,13 +54,13 @@
         {{end}}
         <div class="field">
           <label for="username">User name</label>
-          <input type="text" id="username" name="username" value="{{.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" required{{if and (not .Register) (not .OIDC)}} autofocus{{end}}>
+          <input type="text" id="username" name="username" value="{{.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" required{{if and (not .Register) (not .OIDC) (not .Username)}} autofocus{{end}}>
         </div>
         <div class="{{if .Register}}pane__row{{else}}pane__col{{end}}">
           <div class="field">
             <label for="password">Password</label>
             <div class="pw">
-              <input id="password" name="password" type="password" {{if .Register}}minlength="{{.Min}}" autocomplete="new-password"{{else}}autocomplete="current-password"{{end}} required>
+              <input id="password" name="password" type="password" {{if .Register}}minlength="{{.Min}}" autocomplete="new-password"{{else}}autocomplete="current-password"{{if .Username}} autofocus{{end}}{{end}} required>
               <button type="button" class="btn btn--ghost btn--sm" data-reveal="password" aria-pressed="false" aria-label="Show password" hidden>Show</button>
             </div>
             {{if .Register}}<p class="help">At least {{.Min}} characters. Pasting from a password manager works.</p>{{end}}

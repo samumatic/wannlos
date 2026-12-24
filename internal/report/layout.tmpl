@@ -286,12 +286,12 @@ function themeColor(dark) { document.querySelectorAll('meta[name=theme-color]').
   tick(); setInterval(tick, 30000);
 })();
 // Report and roadworks pages opened again after a while (a phone's home-screen app, a tab left
-// open) reload, so they never show yesterday's advice. Pages with forms never reload on their own.
+// open) reload, so they show current drives and today's advice. Pages with forms never reload on their own.
 (function () {
   if (!document.querySelector('[data-autorefresh]')) return;
   var loaded = Date.now();
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible' && Date.now() - loaded > 15 * 60000) location.reload();
+    if (document.visibilityState === 'visible' && Date.now() - loaded > 5 * 60000) location.reload();
   });
 })();
 // Numbers count up once, quickly, when a page opens.

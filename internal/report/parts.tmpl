@@ -222,3 +222,18 @@
     return boxes;
   }
 {{end}}
+
+{{/* One trip in a list: the Trips page and, in the days before it, the first page. */}}
+{{define "triprow"}}
+<a class="card tp-row-card" href="trips/{{.ID}}">
+  <span class="tp-day"><b>{{.Wd}}</b><span>{{.Date}}</span></span>
+  <span class="tp-main"><b>{{.Name}}</b><span>{{.Route}}</span>{{with .Holiday}}<span class="hchip">{{icon "flag"}}{{.}}</span>{{end}}</span>
+  <span class="tp-leave">{{if .Leave}}<span>Leave</span><b>{{.Leave}}</b><span>{{.Dur}}</span>{{end}}</span>
+  <span class="tp-state"><span class="badge {{.StateCls}}">{{.State}}</span><span class="help">{{.Small}}</span></span>
+  {{icon "chevron-right"}}
+</a>
+{{end}}
+
+{{/* The drive at the moment, against the usual one. */}}
+{{define "live"}}<span class="live">{{icon "car"}}<span>Live at {{.Slot}}: <b>{{.MinFmt}}</b>{{with .Usual}}, <span{{if $.Slow}} class="live__slow"{{end}}>{{.}}</span>{{end}}</span></span>{{end}}
+{{define "starts"}}{{if eq . "now"}}Its window is open now: the first drives come in within minutes.{{else}}The first drive is timed {{.}}.{{end}}{{end}}

@@ -22,7 +22,7 @@ const manyRows = 8
 type navRow struct {
 	Name    string
 	Trips   []store.Commute // creation order; a pair has two
-	Leave   string          // when to leave today on the trip that is next, "" without a trip today
+	Leave   string          // when to leave today on the trip that is next, "" without one still to come
 	Href    string          // the trip that is next today
 	Current bool
 }
@@ -136,15 +136,23 @@ func nextTrip(r navRow, now time.Time) store.Commute {
 }
 
 // todayLeave is when to leave on commute c today: the pick from its data, else the start of
-// today's window; "" when it has no trip today.
+// today's window; "" when it has no trip today or that time has passed.
 func todayLeave(c store.Commute, now time.Time, picks map[int64]string) string {
 	if !c.Runs(now) {
 		return ""
 	}
+	cur := slots.ClockOf(now)
 	if p := picks[c.ID]; p != "" {
+		if at, err := slots.ParseClock(p); err == nil && at < cur {
+			return ""
+		}
 		return p
 	}
-	return c.On(now.Weekday()).Window.From.String()
+	w := c.On(now.Weekday()).Window
+	if w.To < cur {
+		return ""
+	}
+	return w.From.String()
 }
 
 // navRows are the sidebar rows with today's times and links, current marks the shown commute.

@@ -125,7 +125,7 @@ type span struct{ Left, Width float64 }
 // nextSampling finds the first window of the active commutes that has not ended yet, from now on.
 func nextSampling(cs []store.Commute, now time.Time) *nextWindow {
 	clock := slots.ClockOf(now)
-	for i := 0; i < 8; i++ {
+	for i := 0; i <= lookAhead; i++ {
 		d := now.AddDate(0, 0, i)
 		var spans []span
 		first, open, found := slots.Clock(24*60), false, false

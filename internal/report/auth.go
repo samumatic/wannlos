@@ -210,9 +210,26 @@ func (s *Server) member(h http.Handler) http.Handler {
 		case n == 0:
 			http.Redirect(w, r, "/register", http.StatusSeeOther)
 		default:
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			http.Redirect(w, r, loginFor(r.URL), http.StatusSeeOther)
 		}
 	})
+}
+
+// loginFor is the sign-in page that leads back to the page asked for.
+func loginFor(u *url.URL) string {
+	if u.Path == "/" && u.RawQuery == "" {
+		return "/login"
+	}
+	return "/login?" + url.Values{"next": {u.RequestURI()}}.Encode()
+}
+
+// localPath is next when it is a page of this app, else "": a sign-in link must not lead elsewhere.
+func localPath(next string) string {
+	u, err := url.Parse(next)
+	if err != nil || u.IsAbs() || u.Host != "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, `\`) {
+		return ""
+	}
+	return next
 }
 
 // admin requires a signed-in admin.
@@ -231,6 +248,7 @@ type authView struct {
 	First    bool // the first account: the admin of a fresh install
 	SignUp   bool // the sign-in page offers "create an account"
 	Username string
+	Next     string // the page to open after signing in
 	Name     string
 	Error    string
 	Min      int
@@ -354,10 +372,10 @@ func (s *Server) loginGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u, ok := me(r); ok {
-		http.Redirect(w, r, s.landing(r.Context(), u), http.StatusSeeOther)
+		http.Redirect(w, r, s.landing(r.Context(), u, localPath(r.URL.Query().Get("next"))), http.StatusSeeOther)
 		return
 	}
-	v := authView{}
+	v := authView{Next: localPath(r.URL.Query().Get("next"))}
 	if msg := s.sm.PopString(r.Context(), "flash"); msg != "" {
 		v.Error = msg
 	}
@@ -367,15 +385,16 @@ func (s *Server) loginGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(r.PostFormValue("username"))
 	pw := r.PostFormValue("password")
+	next := localPath(r.PostFormValue("next"))
 	if user == "" || pw == "" {
-		s.renderAuth(w, http.StatusUnprocessableEntity, authView{Username: user, Error: "Enter your user name and password."})
+		s.renderAuth(w, http.StatusUnprocessableEntity, authView{Username: user, Next: next, Error: "Enter your user name and password."})
 		return
 	}
 	keys := guessKeys(r, user)
 	if wait, ok := s.guesses.take(keys, s.now()); !ok {
 		slog.Warn("login refused, too many wrong passwords", "user", user)
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
-		s.renderAuth(w, http.StatusTooManyRequests, authView{Username: user, Error: "Too many wrong passwords. Try again in " + plural(int(wait/time.Minute)+1, "minute") + "."})
+		s.renderAuth(w, http.StatusTooManyRequests, authView{Username: user, Next: next, Error: "Too many wrong passwords. Try again in " + plural(int(wait/time.Minute)+1, "minute") + "."})
 		return
 	}
 	u, hash, err := s.Store.UserByName(r.Context(), user)
@@ -391,7 +410,7 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) != nil || !known {
 		slog.Warn("login failed", "user", user)
 		time.Sleep(time.Second) // slow down guessing
-		s.renderAuth(w, http.StatusUnauthorized, authView{Username: user, Error: "Wrong user name or password."})
+		s.renderAuth(w, http.StatusUnauthorized, authView{Username: user, Next: next, Error: "Wrong user name or password."})
 		return
 	}
 	s.guesses.refund(keys)
@@ -400,13 +419,17 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "login failed", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, s.landing(r.Context(), u), http.StatusSeeOther)
+	http.Redirect(w, r, s.landing(r.Context(), u, next), http.StatusSeeOther)
 }
 
-// landing is where a fresh sign-in goes: the setup guide until it is done, then the report.
-func (s *Server) landing(ctx context.Context, u store.User) string {
+// landing is where a fresh sign-in goes: the setup guide until it is done, then the page asked for
+// before it (see localPath), else the report.
+func (s *Server) landing(ctx context.Context, u store.User, next string) string {
 	if s.setupStep(ctx, u) != stepDone {
 		return "/setup"
+	}
+	if next != "" {
+		return next
 	}
 	return "/"
 }
@@ -486,6 +509,7 @@ func (s *Server) oidcStart(w http.ResponseWriter, r *http.Request) {
 	s.sm.Put(r.Context(), "oidc_state", state)
 	s.sm.Put(r.Context(), "oidc_nonce", nonce)
 	s.sm.Put(r.Context(), "oidc_verifier", verifier)
+	s.sm.Put(r.Context(), "oidc_next", localPath(r.URL.Query().Get("next")))
 	http.Redirect(w, r, s.oauthConfig(r, cfg, p).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
 
@@ -531,6 +555,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, nonce, verifier := s.sm.PopString(ctx, "oidc_state"), s.sm.PopString(ctx, "oidc_nonce"), s.sm.PopString(ctx, "oidc_verifier")
+	next := s.sm.PopString(ctx, "oidc_next")
 	if e := r.URL.Query().Get("error"); e != "" {
 		fail("Single sign-on was cancelled or refused.", errors.New(e))
 		return
@@ -581,7 +606,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	name := u.Username
 	slog.Info("oidc login", "user", name)
-	http.Redirect(w, r, s.landing(r.Context(), u), http.StatusSeeOther)
+	http.Redirect(w, r, s.landing(r.Context(), u, next), http.StatusSeeOther)
 }
 
 // ssoKey names a single sign-on identity: issuer and subject, which the provider keeps stable.

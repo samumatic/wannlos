@@ -147,7 +147,7 @@ func (s *Server) frameFor(r *http.Request, active string, current int64) shell {
 		slog.Error("commute list", "err", err)
 		return sh
 	}
-	now := time.Now().In(s.Live.Get().Location)
+	now := s.now().In(s.Live.Get().Location)
 	rows := navRows(commutes, now, s.todayPicks(r.Context(), commutes, now), current)
 	sh.Routes = len(rows)
 	sh.Nav = newNavList(rows, r.URL.Query().Get("q"))
@@ -247,6 +247,8 @@ type commuteView struct {
 	Recs        []Recommendation // each day's pick (with a target: by on-time chance)
 	Fast        []Recommendation // each day's fastest slot
 	Next        *nextView        // when to leave on the next trip
+	Live        *liveNow         // the drive at the moment, while the window is sampled
+	Starts      string           // without drives: when the first is timed (see firstDrive)
 	Seasons     []seasonRow
 	MonthRows   []MonthStat
 	Paused      string // why this commute is not sampled, if it is not
@@ -289,6 +291,7 @@ type pageData struct {
 	C             *commuteView   // the shown commute; nil on the Today page or without commutes
 	All           []overviewCard // the overview of all commutes
 	Totals        overviewTotals
+	Trips         []tripRow // one-off trips in the next days, on the first page
 	TargetNote    string
 	Setup         string // why sampling is paused, if it is
 	NoKey         bool   // no traffic data key at all: one banner says so, cards don't repeat it
@@ -444,7 +447,7 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, withQuery(to, q, "commute"), http.StatusMovedPermanently)
 		return
 	}
-	now := time.Now().In(s.Live.Get().Location)
+	now := s.now().In(s.Live.Get().Location)
 	if rows := fold(commutes); len(rows) == 1 {
 		next := nextTrip(rows[0], now)
 		http.Redirect(w, r, withQuery("c/"+strconv.FormatInt(next.ID, 10), q), http.StatusFound)
@@ -463,22 +466,9 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		data.Title = titles["report"]
 	}
 	data.Flash.Deleted = q.Get("deleted")
-	picks := s.todayPicks(ctx, commutes, now)
-	for i := range data.All {
-		c := &data.All[i]
-		for _, cm := range commutes {
-			if cm.ID == c.ID {
-				c.Leave = todayLeave(cm, now, picks)
-			}
-		}
+	if signedIn {
+		data.Trips = s.soonTrips(ctx, owner)
 	}
-	sort.SliceStable(data.All, func(i, j int) bool {
-		a, b := data.All[i].Leave, data.All[j].Leave
-		if (a == "") != (b == "") {
-			return b == ""
-		}
-		return a < b
-	})
 	data.Weekday = weekdayNames[now.Weekday()]
 	if p := q.Get("provider"); p != "" {
 		data.Here = "./?" + url.Values{"provider": {p}}.Encode()
@@ -545,6 +535,9 @@ func (s *Server) commuteReport(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Works = s.routeWorks(ctx, id, time.Now())
 	data.Flash = flash{Saved: q.Get("saved") != "", New: q.Get("new") != "", Notes: q["note"], Deleted: q.Get("deleted"), Sampling: q.Get("sampling")}
+	if signedIn && data.Routes == 1 { // no Today page then: this is the first page
+		data.Trips = s.soonTrips(ctx, owner)
+	}
 	if signedIn {
 		if c, err := s.Store.CommuteOf(ctx, uid(r), id); err == nil {
 			data.Ask = s.askDelete(ctx, c, commutes)
@@ -758,7 +751,7 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 		d.Setup = "no account yet"
 	} else if err := cfg.Validate(); err != nil {
 		d.Setup, d.NoKey = err.Error(), cfg.GoogleKey == "" && cfg.TomTomKey == ""
-	} else if len(collector.Active(commutes)) == 0 {
+	} else if len(commutes) > 0 && len(collector.Active(commutes)) == 0 { // without any, the page asks for the first one
 		d.Setup = "no active commute yet"
 	}
 	if len(commutes) == 0 {
@@ -873,6 +866,10 @@ func (s *Server) build(ctx context.Context, commutes []store.Commute, picked int
 
 	v.MonthRows = Months(obs)
 	v.Next = newNext(cm, v.Recs, v.MonthRows, s.now().In(cfg.Location))
+	v.Live = newLive(cm, obs, cfg.Step, s.now().In(cfg.Location))
+	if len(obs) == 0 {
+		v.Starts = firstDrive(cfg, cm, s.now().In(cfg.Location))
+	}
 	var months []string
 	avg, bad := map[string]float64{}, map[string]float64{}
 	for _, m := range v.MonthRows {
