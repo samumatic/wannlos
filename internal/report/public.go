@@ -68,7 +68,7 @@ type publicWork struct {
 // endZone is how far from either end of a route a roadwork's junction names stay hidden.
 const endZone = 10000
 
-var publicTpl = template.Must(template.New("public.tmpl").Funcs(funcs).ParseFS(tmplFS, "public.tmpl", "layout.tmpl", "parts.tmpl"))
+var publicTpl = parse("public.tmpl")
 
 // publicReport serves / and /c/{id} to visitors of the public report.
 func (s *Server) publicReport(w http.ResponseWriter, r *http.Request) {

@@ -50,7 +50,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(base.DBPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(base.DBPath), 0o700); err != nil {
 		return err
 	}
 	st, err := store.Open(base.DBPath)
@@ -129,9 +129,14 @@ func serve(ctx context.Context, live *config.Live, st *store.Store, col *collect
 	slog.Info("collector running", "providers", names, "tz", cfg.Location.String(), "step", cfg.Step)
 	go col.Loop(ctx)
 	srv := &http.Server{
-		Addr:              cfg.Listen,
-		Handler:           (&report.Server{Live: live, Store: st, NudgeTrips: col.NudgeTrips, Version: version}).Handler(),
+		Addr:    cfg.Listen,
+		Handler: (&report.Server{Live: live, Store: st, NudgeTrips: col.NudgeTrips, Version: version}).Handler(),
+		// Slow clients can't hold connections (or the database, during an export) for good. Answers
+		// may take a while: an API query runs up to 15 s, a commute test asks two providers.
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      3 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
 	}
 	go func() {
 		<-ctx.Done()

@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+	"os"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -220,6 +222,12 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("schema: %w", err)
+	}
+	// It holds API keys and password hashes: only the app's own user may read it.
+	for _, f := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(f, 0o600); err != nil && !os.IsNotExist(err) {
+			slog.Warn("restrict access to the database file", "err", err)
+		}
 	}
 	st := &Store{db: db}
 	if err := st.migrate(context.Background()); err != nil {

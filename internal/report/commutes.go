@@ -287,7 +287,7 @@ func (s *Server) commutePost(w http.ResponseWriter, r *http.Request) {
 	}
 	next.Enabled = r.PostFormValue("enabled") != ""
 
-	searchers := s.searchers(cfg)
+	searchers := s.userSearchers(r)
 	var notes []string
 	for _, a := range []struct {
 		name       string

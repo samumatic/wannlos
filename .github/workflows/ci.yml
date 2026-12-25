@@ -21,6 +21,20 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
+  vulnerabilities:
+    # Known vulnerabilities in the code paths the app uses, with the Go version the image is built with.
+    # Apart from the image job, so a new finding is seen without blocking a build.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: go
+        run: echo "version=$(sed -n 's/.*golang:\([0-9.]*\)-alpine.*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: true
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   image:
     # PRs build both platforms too (cheap now: no emulation) but don't push.
     needs: test

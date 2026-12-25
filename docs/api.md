@@ -28,7 +28,7 @@ curl -H "Authorization: Bearer $TOKEN" --data 'SELECT provider, COUNT(*) FROM sa
 ```
 
 - Readable tables: `samples`, `commutes`, `commute_days` (per-weekday times), `roadworks`, `roadwork_routes` (which roadwork lies on which commute), `slowdowns` (slow stretches TomTom reported per sample), `api_calls` (also listed as `query_tables` in `/status`). Each name is a view of your own rows: `samples` holds the samples of your commutes only. Roadworks and request counts are the same for everyone.
-- Limits: query up to 64 KiB, result up to 10 000 rows, 15 s run time (`504` when exceeded).
+- Limits: query up to 64 KiB, result up to 10 000 rows or 64 MB, 2 MB per value, 100 columns, 15 s run time (`504` when exceeded).
 - Guard: queries run on a separate read-only SQLite connection (`mode=ro`, `query_only`) with an authorizer that allows only `SELECT` (functions and CTEs included), and reads of the database's tables only through those per-account views. Writes, `PRAGMA`, `ATTACH`, `main.samples` and other tables are refused with `400`.
 
 ## What the API cannot see

@@ -2,6 +2,7 @@ package report
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
 	"encoding/csv"
 	"fmt"
@@ -35,8 +36,25 @@ var staticFS embed.FS
 
 var funcs = template.FuncMap{"icon": icon, "asset": asset, "provider": providerName, "date": func(t time.Time) string { return fmtDate(t, time.Now(), false) }, "last": func(v any) int { return reflect.ValueOf(v).Len() - 1 }}
 
+// nonceMark stands in the parsed templates where each answer's own nonce goes (see render). It is
+// random, so text from anyone else can't contain it.
+var nonceMark = rand.Text()
+
+// parse reads a page with the shared templates and marks their scripts as the app's own.
 func parse(name string) *template.Template {
-	return template.Must(template.New(name).Funcs(funcs).ParseFS(tmplFS, name, "layout.tmpl", "parts.tmpl"))
+	t := template.New(name).Funcs(funcs)
+	for _, f := range []string{name, "layout.tmpl", "parts.tmpl"} {
+		b, err := tmplFS.ReadFile(f)
+		if err != nil {
+			panic(err)
+		}
+		part := t
+		if f != name {
+			part = t.New(f)
+		}
+		template.Must(part.Parse(strings.ReplaceAll(string(b), "<script", `<script nonce="`+nonceMark+`"`)))
+	}
+	return t
 }
 
 var (

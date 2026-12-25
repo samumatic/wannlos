@@ -41,6 +41,7 @@ func newSessions(st *store.Store) *scs.SessionManager {
 	// Sliding: each visit extends the session by 30 days; hard cap one year.
 	sm.IdleTimeout = 30 * 24 * time.Hour
 	sm.Lifetime = 365 * 24 * time.Hour
+	sm.HashTokenInStore = true // a copy of the database opens nobody's session
 	sm.Cookie.Name = "wannlos_session"
 	sm.Cookie.HttpOnly = true
 	sm.Cookie.SameSite = http.SameSiteLaxMode
@@ -68,13 +69,18 @@ func (s *Server) sessions(h http.Handler) http.Handler {
 	})
 }
 
-// protect sends the headers every answer gets: no other site may show the app in a frame, and
-// browsers don't guess content types.
+// maxBody caps what a request may send. The largest thing anyone sends is an API query (64 KB);
+// without a cap, a multipart form is written to disk before any handler looks at it.
+const maxBody = 1 << 20
+
+// protect caps the request body and sends the headers every answer gets: no other site may show the
+// app in a frame, and browsers don't guess content types. Pages add their own policy, see render.
 func protect(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		h.ServeHTTP(w, r)
 	})
 }
@@ -316,6 +322,11 @@ func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 		s.renderAuth(w, http.StatusUnprocessableEntity, v)
 		return
 	}
+	if wait, ok := s.guesses.take([]guessKey{{"signup:" + clientAddr(r), signUpsPerAddr}}, s.now()); !ok {
+		v.Error = "Too many sign-ups from your network. Try again in " + waitText(wait) + "."
+		s.renderAuth(w, http.StatusTooManyRequests, v)
+		return
+	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
 	if err != nil {
 		v.Error = "That password can't be used (at most 72 bytes)."
@@ -394,7 +405,7 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	if wait, ok := s.guesses.take(keys, s.now()); !ok {
 		slog.Warn("login refused, too many wrong passwords", "user", user)
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
-		s.renderAuth(w, http.StatusTooManyRequests, authView{Username: user, Next: next, Error: "Too many wrong passwords. Try again in " + plural(int(wait/time.Minute)+1, "minute") + "."})
+		s.renderAuth(w, http.StatusTooManyRequests, authView{Username: user, Next: next, Error: "Too many wrong passwords. Try again in " + waitText(wait) + "."})
 		return
 	}
 	u, hash, err := s.Store.UserByName(r.Context(), user)
@@ -522,7 +533,8 @@ type oidcClaims struct {
 }
 
 // allowed matches the comma-separated allow list against the user's email, user name and groups.
-// An empty list lets nobody in.
+// An empty list lets nobody in. An email on the list is not matched against the user name while the
+// provider reports an email: people can often choose their user name, also one that is someone's email.
 func allowed(list string, c oidcClaims) bool {
 	emailOK := c.Email != "" && (c.EmailVerified == nil || *c.EmailVerified)
 	for _, a := range strings.Split(list, ",") {
@@ -530,7 +542,7 @@ func allowed(list string, c oidcClaims) bool {
 		if a == "" {
 			continue
 		}
-		if (emailOK && strings.EqualFold(a, c.Email)) || (c.PreferredUsername != "" && strings.EqualFold(a, c.PreferredUsername)) {
+		if (emailOK && strings.EqualFold(a, c.Email)) || (c.PreferredUsername != "" && (c.Email == "" || !strings.Contains(a, "@")) && strings.EqualFold(a, c.PreferredUsername)) {
 			return true
 		}
 		for _, g := range c.Groups {

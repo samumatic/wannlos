@@ -214,12 +214,9 @@ func (s *Server) profilePost(w http.ResponseWriter, r *http.Request) {
 	case "username":
 		name := f("new_username")
 		v.NewUsername = name
-		if u.HasPassword {
-			_, hash, err := s.Store.UserByName(ctx, u.Username)
-			if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(r.PostFormValue("current"))) != nil {
-				fail("username", "Your current password is wrong.")
-				return
-			}
+		if msg := s.checkCurrent(r, u); msg != "" {
+			fail("username", msg)
+			return
 		}
 		switch {
 		case name == "" || len(name) > 64:
@@ -242,13 +239,10 @@ func (s *Server) profilePost(w http.ResponseWriter, r *http.Request) {
 		slog.Info("user name changed", "user", u.ID)
 		done("You now sign in as "+name+".", "signin")
 	case "password":
-		cur, pw, pw2 := r.PostFormValue("current"), r.PostFormValue("password"), r.PostFormValue("password2")
-		if u.HasPassword {
-			_, hash, err := s.Store.UserByName(ctx, u.Username)
-			if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(cur)) != nil {
-				fail("password", "Your current password is wrong.")
-				return
-			}
+		pw, pw2 := r.PostFormValue("password"), r.PostFormValue("password2")
+		if msg := s.checkCurrent(r, u); msg != "" {
+			fail("password", msg)
+			return
 		}
 		if msg := checkPassword(pw, pw2); msg != "" {
 			fail("password", msg)
@@ -282,6 +276,24 @@ func (s *Server) profilePost(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "unknown action", http.StatusBadRequest)
 	}
+}
+
+// checkCurrent returns why the current password typed into the form doesn't confirm a change, or "".
+// Wrong ones are counted like at sign-in. An account without a password has nothing to confirm.
+func (s *Server) checkCurrent(r *http.Request, u store.User) string {
+	if !u.HasPassword {
+		return ""
+	}
+	keys := []guessKey{{"profile:" + strconv.FormatInt(u.ID, 10), guessPerPair}}
+	if wait, ok := s.guesses.take(keys, s.now()); !ok {
+		return "Too many wrong passwords. Try again in " + waitText(wait) + "."
+	}
+	_, hash, err := s.Store.UserByName(r.Context(), u.Username)
+	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(r.PostFormValue("current"))) != nil {
+		return "Your current password is wrong."
+	}
+	s.guesses.refund(keys)
+	return ""
 }
 
 // checkPassword returns why a new password can't be used, or "".

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -67,6 +68,13 @@ func TestQueryReadOnly(t *testing.T) {
 		`SELECT duration_s FROM main.samples`,
 		`WITH x AS (SELECT * FROM main.samples) SELECT * FROM x`,
 		`SELECT (SELECT COUNT(*) FROM main.commutes)`,
+		// a WITH table named like one of the views is no way past them
+		`WITH samples AS (SELECT * FROM main.samples) SELECT * FROM samples`,
+		`WITH samples AS (SELECT value FROM settings) SELECT * FROM samples`,
+		`WITH commutes AS (SELECT password_hash FROM users) SELECT * FROM commutes`,
+		`WITH commutes AS (SELECT token FROM main.sessions) SELECT * FROM commutes`,
+		`WITH samples AS (SELECT COUNT(*) FROM users) SELECT * FROM samples`,
+		`SELECT * FROM (WITH samples AS (SELECT hash FROM api_tokens) SELECT * FROM samples)`,
 		`SELECT * FROM pragma_table_info('users')`,
 		`CREATE TEMP VIEW v AS SELECT * FROM main.commutes`,
 		`DROP VIEW temp.commutes`,
@@ -92,6 +100,55 @@ func TestQueryReadOnly(t *testing.T) {
 	var n int
 	if err := st.db.QueryRow(`SELECT COUNT(*) FROM samples`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("samples after refused writes: %d %v", n, err)
+	}
+}
+
+func TestQueryLimits(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	a := newUser(t, st, "alice")
+	if _, err := st.Query(ctx, a, `SELECT zeroblob(900000000)`, 1); err == nil {
+		t.Error("a value of 900 MB allowed")
+	}
+	res, err := st.Query(ctx, a, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n LIMIT 1000) SELECT zeroblob(1000000), i FROM n`, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated || len(res.Rows) != maxResultBytes/1000000 {
+		t.Errorf("1 GB of rows: got %d", len(res.Rows))
+	}
+	for _, table := range []string{"samples", "commutes", "commute_days", "roadwork_routes", "slowdowns"} { // reads no column, which SQLite asks about differently
+		if _, err := st.Query(ctx, a, `SELECT COUNT(*) FROM `+table, 1); err != nil {
+			t.Errorf("count %s: %v", table, err)
+		}
+	}
+	slow, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := st.Query(slow, a, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n) SELECT COUNT(*) FROM n`, 1); err == nil || time.Since(start) > 5*time.Second {
+		t.Errorf("endless query: %v after %v", err, time.Since(start))
+	}
+	if _, err := st.Query(ctx, a, `SELECT 1`, 1); err != nil {
+		t.Errorf("the query after it: %v", err)
+	}
+}
+
+func TestDatabaseFileIsPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	newUser(t, st, "alice")
+	for _, f := range []string{path, path + "-wal"} {
+		if fi, err := os.Stat(f); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: %v %v", f, fi, err)
+		}
 	}
 }
 

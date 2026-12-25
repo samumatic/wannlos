@@ -343,6 +343,7 @@ func (s *Store) DeleteCommute(ctx context.Context, uid, id int64) error {
 		`DELETE FROM roadwork_routes WHERE commute_id=?`,
 		`DELETE FROM slowdowns WHERE sample_id IN (SELECT id FROM samples WHERE commute_id=?)`,
 		`DELETE FROM samples WHERE commute_id=?`,
+		`UPDATE trips SET commute_id=NULL WHERE commute_id=?`, // the id may be given out again, to someone else's commute
 	} {
 		if _, err := tx.ExecContext(ctx, q, id); err != nil {
 			return err

@@ -16,6 +16,11 @@ const (
 	guessPerPair = 10
 	guessPerAddr = 50
 	guessPerUser = 100
+	// also counted per window: new accounts from one address, and one account's address searches,
+	// which cost the instance's API keys (typing an address takes about ten)
+	signUpsPerAddr  = 10
+	searchesPerUser = 300
+
 	guessMaxKeys = 10000 // counters kept before the expired ones are swept
 )
 
@@ -91,6 +96,9 @@ func (g *guessLimit) take(keys []guessKey, now time.Time) (wait time.Duration, o
 	}
 	return 0, true
 }
+
+// waitText phrases what take returned: "12 minutes".
+func waitText(wait time.Duration) string { return plural(int(wait/time.Minute)+1, "minute") }
 
 // refund takes back a try that turned out right.
 func (g *guessLimit) refund(keys []guessKey) {
