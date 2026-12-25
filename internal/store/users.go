@@ -29,6 +29,8 @@ type User struct {
 	CreatedAt   time.Time
 	LastSeen    time.Time // last signed-in visit; zero = never
 	// SessionEpoch goes up with each password change; sessions from an earlier one are signed out.
+	// It starts at the time the account was made: SQLite gives a deleted account's id out again, and
+	// a session the deleted one left behind must not open the new one.
 	SessionEpoch int64
 }
 
@@ -145,8 +147,8 @@ func (s *Store) CreateUser(ctx context.Context, u User, hash string, first bool)
 	if dup > 0 {
 		return 0, ErrUserExists
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO users(username, password_hash, created_at, role, display_name, sso) VALUES (?,?,?,?,?,?)`,
-		u.Username, hash, time.Now().UTC().Format(time.RFC3339), u.Role, u.DisplayName, nullStr(u.SSO))
+	res, err := tx.ExecContext(ctx, `INSERT INTO users(username, password_hash, created_at, role, display_name, sso, session_epoch) VALUES (?,?,?,?,?,?,?)`,
+		u.Username, hash, time.Now().UTC().Format(time.RFC3339), u.Role, u.DisplayName, nullStr(u.SSO), time.Now().UnixMicro())
 	if err != nil {
 		return 0, err
 	}

@@ -2,6 +2,7 @@ package report
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -171,6 +172,11 @@ func dailyMeans(points []store.Point, n int) []float64 {
 	return out
 }
 
+// pagePolicy lets a page run only the app's own scripts and load only its own files, plus map tiles
+// from wherever Settings names. Styles stay open: charts and meters use style attributes.
+const pagePolicy = "default-src 'self'; script-src 'self' 'nonce-%s'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; " +
+	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
 // render executes a page into memory first and sends it in one piece. Streamed in 4 KB chunks, the
 // browser painted half-built pages (sidebar first, content later) on every navigation; and a
 // template error now gives a clean 500 instead of a cut-off page.
@@ -181,10 +187,13 @@ func render(w http.ResponseWriter, t *template.Template, code int, data any) {
 		http.Error(w, "page failed", http.StatusInternalServerError)
 		return
 	}
+	nonce := rand.Text()
+	page := bytes.ReplaceAll(buf.Bytes(), []byte(nonceMark), []byte(nonce))
+	w.Header().Set("Content-Security-Policy", fmt.Sprintf(pagePolicy, nonce))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
+	w.Header().Set("Content-Length", strconv.Itoa(len(page)))
 	w.WriteHeader(code)
-	w.Write(buf.Bytes())
+	w.Write(page)
 }
 
 // staticFiles serves static/ (stylesheet, tokens, font). Names don't change with content,

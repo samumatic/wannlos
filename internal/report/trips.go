@@ -435,7 +435,7 @@ func (s *Server) readTrip(r *http.Request) (store.Trip, *tripsView) {
 		dst, label *string
 	}{{&f.Origin, &t.Origin, &t.OriginLabel}, {&f.Dest, &t.Destination, &t.DestinationLabel}}
 	f.Origin, f.Dest = newAddr("origin", "Start", "", ""), newAddr("dest", "Destination", "", "")
-	searchers := s.searchers(cfg)
+	searchers := s.userSearchers(r)
 	for _, b := range boxes {
 		q := fv(b.view.Name + "_q")
 		b.view.Query = q

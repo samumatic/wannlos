@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"database/sql/driver"
 	"errors"
@@ -16,6 +17,13 @@ import (
 // Accounts, sessions, tokens and settings (which hold the provider keys and the OIDC secret)
 // stay out of reach.
 var QueryTables = []string{"samples", "commutes", "commute_days", "roadworks", "roadwork_routes", "slowdowns", "api_calls"}
+
+// Limits on what one query may build up in memory: bytes per value, columns per row, bytes in all.
+const (
+	maxValueBytes  = 2 << 20
+	maxQueryCols   = 100
+	maxResultBytes = 64 << 20
+)
 
 // scoped is the per-user view of each table; %d is the user id. Roadworks and API use are
 // instance-wide facts, not anyone's personal data.
@@ -33,32 +41,40 @@ var scoped = map[string]string{
 // schema lets queries look up table and view definitions.
 var schemaTables = map[string]bool{"sqlite_schema": true, "sqlite_master": true, "sqlite_temp_schema": true, "sqlite_temp_master": true}
 
-// authorize allows only SELECTs (with functions and CTEs). A table in the database file may be
-// read only through one of the per-user views above (SQLite then names the view in arg4), so a
-// query that names main.samples, or reaches it any other way, is refused.
-func authorize(action sqlite.AuthorizerActionCode, table, _, db, view string) sqlite.AuthorizerReturnCode {
-	switch action {
-	case sqlite.AuthSelect, sqlite.AuthFunction, sqlite.AuthRecursive:
-		return sqlite.AuthorizerOK
-	case sqlite.AuthRead:
-		t := strings.ToLower(table)
-		if schemaTables[t] {
-			return sqlite.AuthorizerOK
-		}
-		if _, ok := scoped[t]; ok && db == "temp" { // the view itself
-			return sqlite.AuthorizerOK
-		}
-		if _, ok := scoped[strings.ToLower(view)]; ok && db == "main" { // a table, through a view
-			return sqlite.AuthorizerOK
-		}
+// innerView is the view that reads a table of the database file. Its name holds a secret made for
+// one query: SQLite tells the authorizer the name of the view behind a read, but gives the name of
+// a WITH table the same way, so a name the query could use itself would prove nothing.
+func innerView(secret, table string) string { return "scoped_" + secret + "_" + table }
+
+// authorize allows only SELECTs (with functions and CTEs). A listed table in the database file may
+// be read only through the inner views of this query, so a query that names main.samples, or
+// reaches it any other way, is refused. The temp schema holds nothing but the per-user views.
+func authorize(secret string) sqlite.AuthorizerFn {
+	inner := map[string]bool{}
+	for name := range scoped {
+		inner[innerView(secret, name)] = true
 	}
-	return sqlite.AuthorizerDeny
+	return func(action sqlite.AuthorizerActionCode, table, _, db, view string) sqlite.AuthorizerReturnCode {
+		switch action {
+		case sqlite.AuthSelect, sqlite.AuthFunction, sqlite.AuthRecursive:
+			return sqlite.AuthorizerOK
+		case sqlite.AuthRead:
+			t := strings.ToLower(table)
+			if schemaTables[t] || db == "temp" {
+				return sqlite.AuthorizerOK
+			}
+			if _, ok := scoped[t]; ok && db == "main" && inner[view] {
+				return sqlite.AuthorizerOK
+			}
+		}
+		return sqlite.AuthorizerDeny
+	}
 }
 
-// scope (re)creates the per-user temp views on the connection. They shadow the tables of the
-// same name, so plain "FROM samples" reads the caller's rows. Fails closed: any error refuses
-// the query.
-func scope(ctx context.Context, conn *sql.Conn, uid int64) error {
+// scope creates the per-user temp views on the connection: the inner views, and one per table that
+// shadows it by name, so plain "FROM samples" reads the caller's rows. Fails closed: any error
+// refuses the query.
+func scope(ctx context.Context, conn *sql.Conn, uid int64, secret string) error {
 	if uid <= 0 {
 		return errors.New("query needs a user")
 	}
@@ -66,13 +82,14 @@ func scope(ctx context.Context, conn *sql.Conn, uid int64) error {
 		return err
 	}
 	for name, def := range scoped {
-		if _, err := conn.ExecContext(ctx, `DROP VIEW IF EXISTS temp.`+name); err != nil {
-			return err
-		}
 		if strings.Contains(def, "%d") {
 			def = fmt.Sprintf(def, uid)
 		}
-		if _, err := conn.ExecContext(ctx, `CREATE TEMP VIEW `+name+` AS `+def); err != nil {
+		inner := innerView(secret, name)
+		if _, err := conn.ExecContext(ctx, `CREATE TEMP VIEW `+inner+` AS `+def); err != nil {
+			return err
+		}
+		if _, err := conn.ExecContext(ctx, `CREATE TEMP VIEW `+name+` AS SELECT * FROM temp.`+inner); err != nil {
 			return err
 		}
 	}
@@ -80,14 +97,16 @@ func scope(ctx context.Context, conn *sql.Conn, uid int64) error {
 	return err
 }
 
-func unscope(conn *sql.Conn) error {
+func unscope(conn *sql.Conn, secret string) error {
 	ctx := context.Background()
 	if _, err := conn.ExecContext(ctx, `PRAGMA query_only = 0`); err != nil {
 		return err
 	}
 	for name := range scoped {
-		if _, err := conn.ExecContext(ctx, `DROP VIEW IF EXISTS temp.`+name); err != nil {
-			return err
+		for _, v := range []string{name, innerView(secret, name)} {
+			if _, err := conn.ExecContext(ctx, `DROP VIEW IF EXISTS temp.`+v); err != nil {
+				return err
+			}
 		}
 	}
 	_, err := conn.ExecContext(ctx, `PRAGMA query_only = 1`)
@@ -110,7 +129,7 @@ func openReadOnly(path string) (*sql.DB, error) {
 type QueryResult struct {
 	Columns   []string `json:"columns"`
 	Rows      [][]any  `json:"rows"`
-	Truncated bool     `json:"truncated"` // more rows matched than maxRows
+	Truncated bool     `json:"truncated"` // more rows matched than maxRows, or than fit in maxResultBytes
 }
 
 // ErrQueryDenied is returned when a query is not a plain read of the allowed tables.
@@ -135,17 +154,23 @@ func (s *Store) Query(ctx context.Context, uid int64, query string, maxRows int)
 	if err := setAuth(nil); err != nil {
 		return nil, err
 	}
-	if err := scope(ctx, conn, uid); err != nil {
-		return nil, fmt.Errorf("scope query: %w", err)
+	for id, n := range map[int]int{sqlite3.SQLITE_LIMIT_LENGTH: maxValueBytes, sqlite3.SQLITE_LIMIT_COLUMN: maxQueryCols} {
+		if _, err := sqlite.Limit(conn, id, n); err != nil {
+			return nil, err
+		}
 	}
+	secret := strings.ToLower(rand.Text())
 	defer func() {
 		setAuth(nil)
-		if err := unscope(conn); err != nil {
+		if err := unscope(conn, secret); err != nil {
 			// A connection that still holds someone's views must not be reused.
 			conn.Raw(func(any) error { return driver.ErrBadConn })
 		}
 	}()
-	if err := setAuth(authorize); err != nil {
+	if err := scope(ctx, conn, uid, secret); err != nil {
+		return nil, fmt.Errorf("scope query: %w", err)
+	}
+	if err := setAuth(authorize(secret)); err != nil {
 		return nil, err
 	}
 	rows, err := conn.QueryContext(ctx, query)
@@ -162,6 +187,7 @@ func (s *Store) Query(ctx context.Context, uid int64, query string, maxRows int)
 		return nil, err
 	}
 	res := &QueryResult{Columns: cols, Rows: [][]any{}}
+	size := 0
 	for rows.Next() {
 		if len(res.Rows) == maxRows {
 			res.Truncated = true
@@ -179,6 +205,13 @@ func (s *Store) Query(ctx context.Context, uid int64, query string, maxRows int)
 			if b, ok := v.([]byte); ok {
 				vals[i] = string(b)
 			}
+			if t, ok := vals[i].(string); ok {
+				size += len(t)
+			}
+		}
+		if size > maxResultBytes {
+			res.Truncated = true
+			break
 		}
 		res.Rows = append(res.Rows, vals)
 	}

@@ -24,6 +24,33 @@ func (s *Server) searchers(cfg *config.Config) []provider.Searcher {
 	return collector.Searchers(cfg)
 }
 
+// userSearchers are the searchers for something a person typed, counted per account.
+func (s *Server) userSearchers(r *http.Request) []provider.Searcher {
+	keys := []guessKey{{"search:" + strconv.FormatInt(uid(r), 10), searchesPerUser}}
+	var out []provider.Searcher
+	for _, sr := range s.searchers(s.Live.Get()) {
+		out = append(out, countedSearcher{sr, func() error {
+			if wait, ok := s.guesses.take(keys, s.now()); !ok {
+				return errors.New("too many address searches, try again in " + waitText(wait))
+			}
+			return nil
+		}})
+	}
+	return out
+}
+
+type countedSearcher struct {
+	provider.Searcher
+	take func() error
+}
+
+func (c countedSearcher) Search(ctx context.Context, q string, limit int) ([]provider.Place, error) {
+	if err := c.take(); err != nil {
+		return nil, err
+	}
+	return c.Searcher.Search(ctx, q, limit)
+}
+
 type keyView struct {
 	Name, Title, Hint, Source, Help string
 	Provider                        string // google | tomtom: offers the live check
@@ -375,7 +402,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"results": []provider.Place{}})
 		return
 	}
-	ss := s.searchers(s.Live.Get())
+	ss := s.userSearchers(r)
 	if len(ss) == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{"results": []provider.Place{}, "error": "Save a TomTom or Google API key first to search addresses."})
 		return
